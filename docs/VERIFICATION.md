@@ -37,6 +37,6 @@ Source: npm audit; [GHSA-g3hv-75wg-m249 / CVE-2026-118764](https://github.com/ad
 
 npm reports three moderate entries for this one chain (including the parents). The suggested force fix downgrades Expo to SDK52; a major minimatch override needs compatibility checks. No fix, dismissal or risk acceptance is claimed. Recheck a compatible upstream update before production release. Inventory: uncommitted/new package-lock.json during construction; its final content digest is recorded below.
 
-package-lock.json SHA256: `bc7388cd6b0161b15ab700e1aff06aa0dee5bbf4d943e1761b409f75aa6c2864`.
+package-lock.json SHA256: `20c6f0cc524bc7a7494bfae2bbbd2619beaf947274baccda1a6b6d05c704fc79`.
 
 Local stage commits were kept per delivery step. Source publication does not activate a database or submit a native store build.

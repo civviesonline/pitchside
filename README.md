@@ -4,7 +4,7 @@ Native Expo / React Native tournament scorer for iPhone and Android, with a read
 
 ## Run on your phone
 
-Requires Node.js 22+ (Node 24 used for local checks), npm, and Expo Go compatible with **Expo SDK 58**.
+Requires Node.js 22.13+ or a supported newer LTS (Node 24 recommended and used for local checks), npm, and Expo Go compatible with **Expo SDK 58**.
 
 ```sh
 npm ci
