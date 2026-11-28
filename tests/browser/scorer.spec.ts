@@ -89,9 +89,19 @@ test("three-tap goal attribution, saved queue, full-time report and PNG export",
     .last()
     .click();
   await page.getByRole("button", { name: "Done", exact: true }).click();
-  const saved = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("pitchside-demo-v1") ?? "{}"),
-  );
+  const saved = await page.evaluate(async () => {
+    return await new Promise<any>((resolve, reject) => {
+      const open = indexedDB.open("pitchside-pwa");
+      open.onsuccess = () => {
+        const req = open.result
+          .transaction("settings")
+          .objectStore("settings")
+          .get("pitchside-demo-v1");
+        req.onsuccess = () => resolve(JSON.parse(req.result ?? "{}"));
+        req.onerror = () => reject(req.error);
+      };
+    });
+  });
   expect(
     saved.ops.filter((o: { kind: string }) => o.kind === "event.add"),
   ).toHaveLength(1);
@@ -121,10 +131,11 @@ test("three-tap goal attribution, saved queue, full-time report and PNG export",
     path: "artifacts/report-mobile.png",
     fullPage: true,
   });
-  const download = page.waitForEvent("download", { timeout: 30000 });
   await page
-    .getByRole("button", { name: "Share result image", exact: true })
+    .getByRole("button", { name: "Prepare result image", exact: true })
     .click();
+  const download = page.waitForEvent("download", { timeout: 30000 });
+  await page.getByRole("button", { name: "Save image", exact: true }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("pitchside-result.png");
   await file.saveAs("artifacts/result-card.png");

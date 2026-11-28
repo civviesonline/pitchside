@@ -1,5 +1,10 @@
 import { useMemo } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { storage, mutateStored } from "../lib/storage";
+import {
+  mergeDurable,
+  type Envelope,
+  type QueueWrite,
+} from "../domain/persistence";
 import { create } from "zustand";
 import * as Crypto from "expo-crypto";
 import seed from "../data/seed.json";
@@ -45,6 +50,7 @@ type State = {
   demoScorer: boolean;
   offset: number;
   revision: number;
+  storageRevision: number;
   error: string;
   mode: "demo" | "cloud";
 };
@@ -59,23 +65,37 @@ export const useApp = create<State>(() => ({
   demoScorer: false,
   offset: 0,
   revision: 0,
+  storageRevision: 0,
   error: "",
   mode: configured ? "cloud" : "demo",
 }));
-const cacheKey = configured ? "pitchside-cloud-v1" : "pitchside-demo-v1";
-let persistence: Promise<void> = Promise.resolve();
-async function save(state: { base: Snapshot; ops: Operation[] }) {
-  persistence = persistence
-    .catch(() => {})
-    .then(() => AsyncStorage.setItem(cacheKey, JSON.stringify(state)));
-  await persistence;
-  useApp.setState((s) => ({ ...state, revision: s.revision + 1 }));
+export const cacheKey = configured ? "pitchside-cloud-v1" : "pitchside-demo-v1";
+async function save(
+  next: { base: Snapshot; ops: Operation[] },
+  intent?: QueueWrite,
+) {
+  let accepted = true;
+  const expected = useApp.getState().storageRevision;
+  const stored = await mutateStored<Envelope>(cacheKey, (current) => {
+    const result = mergeDurable(
+      current,
+      next,
+      intent ?? { type: "snapshot" },
+      expected,
+    );
+    accepted = result.accepted;
+    return result.value;
+  });
+  useApp.setState((s) => ({ ...stored, revision: s.revision + 1 }));
+  return accepted;
 }
 export const actor = () =>
   useApp.getState().mode === "demo" ? "demo" : (useApp.getState().userId ?? "");
 export const canEdit = () => {
   const s = useApp.getState();
-  return s.mode === "demo" ? s.demoScorer : Boolean(s.userId && s.role);
+  return (
+    s.ready && (s.mode === "demo" ? s.demoScorer : Boolean(s.userId && s.role))
+  );
 };
 export const queue = new DurableQueue({
   read: () => useApp.getState(),
@@ -90,6 +110,9 @@ export const queue = new DurableQueue({
   send: async (op) => {
     if (!supabase || op.owner !== actor())
       throw Error("Sign in to the original scorer account to sync");
+    const session = await supabase.auth.getSession();
+    if (session.data.session?.user.id !== op.owner)
+      throw Error("Sign in to the original scorer account to sync");
     const { data, error } = await supabase.rpc("apply_operation", {
       p_id: op.id,
       p_tournament: op.tournamentId,
@@ -102,11 +125,19 @@ export const queue = new DurableQueue({
 });
 export async function hydrate() {
   try {
-    const raw = await AsyncStorage.getItem(cacheKey);
+    const raw = await storage.getItem(cacheKey);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed.base?.tournament?.id && Array.isArray(parsed.ops))
-        useApp.setState({ base: parsed.base, ops: parsed.ops });
+      if (
+        parsed.base?.tournament?.id &&
+        Array.isArray(parsed.ops) &&
+        (parsed.storageRevision ?? 0) >= useApp.getState().storageRevision
+      )
+        useApp.setState({
+          base: parsed.base,
+          ops: parsed.ops,
+          storageRevision: parsed.storageRevision ?? 0,
+        });
     }
   } catch {
     useApp.setState({

@@ -1,85 +1,97 @@
-# Pitchside
+# Pitchside PWA
 
-Native Expo / React Native tournament scorer for iPhone and Android, with a read-only live view, durable offline scoring and Supabase authorization. Dark green and lime layouts follow the supplied touchline designs. This repository is independent of Splash House.
+A **mobile-first Progressive Web App for Android and iPhone**. Open a web link, add it to the Home Screen, and score from the touchline. No Expo Go, app-store download, or native build is required.
 
-## Run on your phone
+Expo Router + React Native Web + TypeScript provide the existing dark green/lime interface. Supabase provides Postgres, Realtime, email sign-in and Row Level Security. Zustand/TanStack Query handle client state and server cache. IndexedDB durably stores scorer actions before the UI changes.
 
-Requires Node.js 22.13+ or a supported newer LTS (Node 24 recommended and used for local checks), npm, and Expo Go compatible with **Expo SDK 58**.
+## Install on a phone
+
+Use the published **HTTPS** link. One complete online visit is required to download the offline app shell.
+
+- **Android / Chrome:** open the browser menu → Install app (or Add to Home screen) → Install. The Install Pitchside button in Settings opens the browser prompt when available.
+- **iPhone / Safari:** Share → Add to Home Screen → keep Open as Web App enabled if shown → Add. Open Pitchside from its new icon.
+- Settings shows **Offline ready** after the app shell is cached. After that, it can reopen from the icon or a saved match link without data. Initial installation, sign-in and access changes require connectivity.
+
+The installed app uses a standalone viewport, safe areas, 48px+ controls, a viewport that follows the mobile keyboard, and 72px+ goal buttons. Optional vibration and screen wake lock use browser capabilities; iOS/OS power policy may decline them without affecting scoring.
+
+## Run locally
+
+Use Node 24 LTS (22.13+ and the other supported SDK Node ranges also work).
 
 ```sh
 npm ci
-npm start
+npm start                # browser development, no service worker
+npm run build            # production web output + versioned PWA cache in dist/
+npm run preview          # http://localhost:4173, real PWA/offline behaviour
 ```
 
-Open Expo Go on Android and scan the terminal QR. On iPhone, scan with Camera and open Expo Go. Put computer and phone on the same Wi-Fi; permit local-network access. For networks that block LAN, use `npx expo start --tunnel` (requires a reachable tunnel and its optional dependency). An installed development build is preferable for stable email deep links.
+Localhost is a secure context for testing on the computer. For **phone installation**, use the published HTTPS address; plain HTTP to a LAN IP does not enable service workers. Do not use the Metro/Expo Go QR workflow.
 
-For the browser preview: `npm run web`. Without credentials, a clearly labelled **local demo** loads with six teams, 48 players, three finished matches, a live match and two fixtures. Open Settings → Try scorer controls. Demo changes stay on this device and never sync to a live database. Reload resets demo editing permission, while preserving saved actions.
+Without credentials, the app displays a **LOCAL DEMO** with six teams, 48 players and sample fixtures/results. Settings → Try scorer controls enables local demo editing. Demo actions stay separate from live competition data.
 
-## Connect a dedicated Supabase project
+## Connect the separate Supabase project
 
-1. Create a new **pitchside** project at [Supabase](https://supabase.com/dashboard/new/project). Do not use the Splash House database. In its SQL Editor, run all of [supabase/setup.sql](supabase/setup.sql) **once**. This generated setup combines the versioned migrations in filename order. For an existing Pitchside installation, apply only unapplied migrations in order using Supabase CLI instead.
-2. Copy `.env.example` to `.env.local`. Fill in the new Project URL and **publishable key** (legacy anon key also works). Restart Expo.
+1. Create **pitchside** at [Supabase](https://supabase.com/dashboard/new/project), separate from Splash House. Run [supabase/setup.sql](supabase/setup.sql) **once in the new project's SQL Editor**. It combines the versioned migrations in order. Existing Pitchside databases should apply only unapplied migrations.
+2. Copy `.env.example` to `.env.local` and fill in the public values. Restart development or rebuild production.
 
    ```dotenv
    EXPO_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
    EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR-PUBLISHABLE-KEY
    ```
 
-   These two values are public client configuration. Never put a service-role key or database password in the app or GitHub.
-3. In Supabase Authentication → URL Configuration, allow your actual sign-in redirect URLs: `pitchside://auth/callback` for a development/production build, your Expo Go URL ending `/--/auth/callback` (shown by Expo), and your browser origin plus `/auth/callback` when testing web. Email auth must be enabled. Supabase's built-in email sender is intended for testing and has limits; configure your own SMTP before inviting scorers at scale. Sign in on the same device that requested the email link, so PKCE verification can finish.
+   A legacy anon key also works in the publishable-key field. Never bundle a service-role key or database password.
+3. In Supabase Authentication → URL Configuration, set the Site URL to the published HTTPS origin and allow **that origin followed by `/auth/callback`**. Allow `http://localhost:4173/auth/callback` only for local production-preview testing.
 
-Open Settings → Email me a sign-in link. After sign-in, create a tournament. Its creator becomes admin. Add teams and players, then create fixtures. Another scorer signs in and shares their user ID from Settings; the admin enters that ID under Grant scorer access. Viewers need no login. Public competition data includes player names and match reports; do not enter private contact details into player names.
+Request a sign-in email on the device/browser that will score. Magic links use PKCE and the original browser's verifier. iPhone Mail may open a separate Safari session instead of the installed PWA; for that case, the app also accepts an **email OTP code**. Include `{{ .Token }}` alongside `{{ .ConfirmationURL }}` in the Supabase Magic Link email template so scorers can enter the code directly in the installed app. No passwords are shared. Supabase's default mail sender is limited and intended for testing; configure your SMTP before inviting real scorers.
 
-### Optional seed data in Supabase
+After sign-in, Settings → Create tournament makes its creator admin. Other scorers sign in and share their user ID from Settings; the admin grants scorer access for that tournament. Viewers need no login.
 
-Create/sign in the intended owner first. Get their UUID from Authentication → Users. In SQL Editor run:
+Public competition data includes names and reports. Do not put private contact details in player names. Initial sign-in, hosting and scorer assignment require a connection. Server authorization always remains authoritative; offline role hints only enable local queueing.
 
-```sql
-set pitchside.seed_owner = 'YOUR-EXISTING-AUTH-USER-UUID';
--- Paste the complete contents of supabase/seed.sql below this line.
-```
+### Optional live seed
 
-The seed creates a separate demo tournament and does not select an arbitrary owner. Re-running it does not duplicate or overwrite existing scores. Both two-halves and full-stretch finished matches include lineups and generated SQL reports. Regenerate seed files with `python3 scripts/make_seed.py`; regenerate the one-file setup with `python3 scripts/make_setup.py` after migration changes.
+Create/sign in the intended owner first. In SQL Editor, run `set pitchside.seed_owner = 'EXISTING-AUTH-USER-UUID';` followed by all of [supabase/seed.sql](supabase/seed.sql). It creates a separate sample tournament, with both two-halves/full-stretch finished reports and lineups. Re-running does not duplicate or overwrite scores. Regenerate with `python3 scripts/make_seed.py`; regenerate the combined setup with `python3 scripts/make_setup.py` after schema changes.
 
-## Touchline flows
+## Touchline flow
 
-- Matches → Open live scorer. Kick off, pause/resume, end first half and start second half each take one tap. Countdown runs locally from UTC anchors and accumulated milliseconds. At zero, added time appears; the referee explicitly ends the match. Defaults are two 25-minute halves / five-minute break, or a 60-minute full stretch; match settings override tournament defaults.
-- Tap **+ Goal**, then the scorer: two taps. An assist is the third tap. The score changes after the action is durably saved locally, without waiting for the network. Player/assist chips auto-save. Closing the sheet leaves an unassigned goal counted. An Undo toast lasts eight seconds.
-- Add a card or substitution, or edit a goal’s scorer/assist/minute/team. Own goals credit the opposing team. Manual score overrides are labelled and excluded from individual goal/assist totals. Clear the override before adding tracked goals. Last-write server application and immutable audit entries preserve corrections.
-- Teams → squad: add/edit/reorder players, shirt number, position, captain, or paste one name per line. Before kickoff, set starters/subs/captain/formation. Skip uses the full squad. Saved lineups limit selectors to their players; substitutions update on-pitch roles. Once an event exists, the lineup is locked. Undo substitutions newest first for the affected team to restore the prior roles/played flags.
-- Full time → choose Player of the Match or choose later → match report. Reports show scorers/assists, event timeline, cards/subs, lineups, stats, current table impact and an editable 280-character note. Share the 1080 × 1350 result image through the phone’s share sheet (choose WhatsApp), share text, or export PDF. These open the system sharing UI; they never send messages automatically.
-- Table derives results from finished matches: 3 points for a win, 1 for a draw, then GD and goals scored. SQL views are canonical; pending actions use equivalent local calculations for immediate UI.
-- Awards → weekly or tournament selection. Default 4-3-3; suggestions use goals 3, assists 2, POTM 3, GK/DF clean sheet 2. Scorers can swap players and publish. Unpublished suggestions are labelled. A missing position leaves an empty slot rather than inventing a player.
+- Matches → Open live scorer. Kick off, pause/resume, end half and start second half each take one tap. Device timestamps plus elapsed milliseconds keep the countdown correct after resume. Zero shows added time; only the referee ends the match. Defaults: two 25-minute halves / five-minute break, or a 60-minute full stretch, overridable per fixture.
+- **+ Goal → scorer = two taps; assist = third tap.** Each action commits locally before the score/selection changes. Closing the sheet keeps an unassigned goal counted. Undo lasts eight seconds.
+- Correct scorer, assist, minute, team or delete an event. Own goals credit the opponent. Manual totals are labelled and excluded from individual goal/assist totals. Clear manual override before logging tracked goals. Synced corrections have an immutable audit trail.
+- Teams → add/edit/reorder players, positions, shirt numbers, captain or paste one name per line. Set starters/subs/formation/captain before kickoff, or skip to use the squad. Saved lineups limit pickers. Substitutions update roles; undo newest substitutions first to restore previous roles.
+- End match → confirm Player of the Match or choose later → report. Share the result text, **prepare a 1080 × 1350 image then Share/Save**, or Export PDF then Download/Share. Preparation is separate from sharing so Safari receives a fresh user gesture for its system share sheet. Sharing never sends a message automatically.
+- Standings use finished matches: win 3, draw 1, then GD and goals scored. SQL views are canonical; pending local operations use equivalent projections.
+- Awards suggest 4-3-3 weekly/tournament teams using goal 3, assist 2, POTM 3 and GK/DF clean sheet 2. Scorers can swap players and publish. Unpublished suggestions are clearly labelled.
 
-## Offline, reconnect and conflicts
+## Offline and update guarantees
 
-Every scorer action first writes an AsyncStorage operation with a client UUID. The UI projects pending operations over the last snapshot. One serial replay worker calls `apply_operation`; server receipts enforce idempotency, including a lost acknowledgement after a database commit. A UUID reused with different content is rejected. Snapshot replacement is revision-guarded so a stale read cannot erase an in-flight local action.
+The production build precaches only public HTML, scripts, styles, icons and fonts. **No Supabase API, RPC response, sign-in URL or authentication session is stored in the service-worker cache.** Cached HTML cannot approve a server mutation. Without a connection, actions remain pending until an authenticated idempotent RPC receipt confirms them.
 
-Pending actions belong to the original authenticated user and tournament; another account cannot replay them. Do not clear app storage or uninstall while actions are waiting. Settings exposes failed operations for retry/discard. An offline role hint enables local queueing after restart, while the server rechecks actual membership on every RPC; the hint grants no database privileges. Initial sign-in, tournament creation and scorer assignment require connectivity.
+The queue, last snapshot and auth storage use IndexedDB. Legacy browser data is migrated from the previous localStorage-backed adapter. Mutation intents merge inside IndexedDB transactions so two tabs cannot overwrite each other's pending operations. Duplicate acknowledgements apply once. Queues belong to the original user/tournament; another account cannot replay them. Failed operations remain reviewable in Settings.
 
-All public tables have RLS and read-only grants for viewers. Direct client writes are denied. Only the authenticated, tournament-scoped mutation RPC writes. Realtime changes invalidate the TanStack Query snapshot; reconnect and app resume flush the queue and fetch current data. No per-second clock writes. Conflicts use server receipt/application order. Two scorers logging the **same real goal with different UUIDs** still creates two events; assign one scorer to a match and use undo/corrections if needed.
+A new service worker waits. Update app checks both visible and durable pending **cloud** actions and refuses to reload until they sync. The preceding public cache is retained for older lazy chunks. Browser/OS storage can still be cleared or evicted: do not clear website data while actions wait to sync, and confirm pending count reaches zero before closing out matchday. Scoring continues while the app is open; background sync after the OS closes it is not promised.
+
+Two scorers independently logging the same real goal create two different UUIDs/events; assign one scorer to each match and correct accidental duplicates. Browser storage on an installed iPhone app can be separate from Safari, so use the same installed app for a scorer's offline work.
+
+## Hosting on Vercel
+
+This repo's [vercel.json](vercel.json) sets `npm run build`, `dist`, SPA rewrites for match/team/report/auth links, manifest MIME type and non-stale service-worker headers. The existing Vercel **pitchside** project connects to `civviesonline/pitchside` on `main`; it is separate from Splash House. Set the two `EXPO_PUBLIC_` values in that project's build environment when the dedicated database is ready, then redeploy. Production uses HTTPS.
 
 ## Checks
 
 ```sh
 npm run typecheck
-npm test
-npm run test:browser     # start Expo web on localhost:8083 first; Chromium required
-npm run export:web
-npx expo export --platform ios --max-workers 2
-npx expo export --platform android --max-workers 2
+npm test                 # football, clock, durable queue and cross-tab merge/update tests
+npm run build
+npm run test:pwa         # real production worker/offline/browser tests on isolated port 4174
+npm run test:browser     # development scorer tests; start dev on localhost:8083 first
 ```
 
-`tests/domain.test.ts` covers standings, scoring/own goals/deletion/manual overrides, award weights/position rules, countdown pause/resume/added time/background/half-time, substitution undo, queue persistence failure, actor isolation and lost-ack retries.
+Browser tests use system Chromium at `/usr/bin/chromium`; override `PLAYWRIGHT_CHROMIUM_EXECUTABLE` for another executable. Production tests copy `dist` into ignored `artifacts/pwa-host` to test service-worker updates without modifying the real build. Screenshots and generated image/PDF artifacts are ignored by Git.
 
-Database checks: `python3 scripts/test_db.py` runs only against the isolated local PostgreSQL cluster at `/tmp/pitchside-pg`, socket `/tmp/pitchside-db-socket`, port 55435. It refuses another cluster, creates a disposable database, emulates Supabase auth roles, applies migrations and tests RLS/cross-tournament rejection, receipts/audit, snapshots, controls and repeatable seed. It never connects to the live Supabase project. Set up that disposable PG17 cluster before running it; see `docs/VERIFICATION.md`.
+`python3 scripts/test_db.py` tests schema/RLS/receipts/seed only on the isolated PostgreSQL 17 cluster described in [docs/VERIFICATION.md](docs/VERIFICATION.md). It refuses another cluster and never touches the live database.
 
-The browser runner uses `/usr/bin/chromium` locally; override `PLAYWRIGHT_CHROMIUM_EXECUTABLE` if needed or run `npx playwright install chromium` for the managed browser. Screenshots/traces go to ignored `artifacts/`.
+## Remaining acceptance
 
-## Release checks still required
+The separate Supabase connection, email delivery and real two-device Realtime still require that project/configuration. Measure the <2-second cached start, about-one-second live update and <1-second clock drift targets on actual Android/iPhone devices and venue data. Automated browser tests do not establish those timings or an OS-level installation.
 
-Connecting the new Supabase project, testing email links, two-device Realtime/offline replay and physical iPhone/Android behaviour require that project's configuration and devices. A JS bundle export is not an App Store/Play Store build. Measure the <2-second cold-start, about-one-second live updates and <1-second clock-drift targets on real phones/venue data before relying on them; browser tests do not establish those timings.
-
-Keep-awake and goal/undo haptics are included. Goal/full-time push notifications and optional clock sounds/haptics are deferred; there are no inactive controls for them. Public team registration/approval, knockout brackets and automatic forfeits are outside the selected first release.
-
-One moderate advisory remains in the SDK's build dependency chain: `expo → @expo/fingerprint → minimatch@10.2.6` ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)). npm's suggested force fix downgrades Expo across major SDK versions. No forced downgrade or unverified major override was applied. Recheck an upstream compatible update before a production release; see verification notes.
+Push notifications, optional clock sounds, public registration/approval, knockout generation and forfeits are deferred, with no inactive controls. A moderate advisory in Expo's build dependency chain remains open: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249). No forced SDK downgrade or unverified dependency override was applied.

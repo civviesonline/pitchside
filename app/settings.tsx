@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { View, Share, Platform } from "react-native";
+import { View } from "react-native";
 import { router } from "expo-router";
-import * as Linking from "expo-linking";
+import { shareText } from "../src/lib/browser";
+import { PwaCard } from "../src/components/pwa";
 import {
   Page,
   Back,
@@ -35,7 +36,8 @@ export default function Settings() {
     [season, setSeason] = useState("2026/27"),
     [list, setList] = useState<Tournament[]>([]),
     [scorer, setScorer] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [code, setCode] = useState("");
   useEffect(() => {
     if (supabase)
       void supabase
@@ -56,6 +58,7 @@ export default function Settings() {
     <Page>
       <Back />
       <Title>Touchline settings</Title>
+      <PwaCard />
       {s.mode === "demo" ? (
         <Card>
           <Label>Local demo</Label>
@@ -69,8 +72,8 @@ export default function Settings() {
             {s.demoScorer ? "Switch to viewer" : "Try scorer controls"}
           </Button>
           <Body muted>
-            Create the dedicated Pitchside Supabase project, add its public URL
-            and key to .env.local, then restart Expo to connect.
+            The live tournament is not connected yet. This demo stays separate
+            from live scores.
           </Body>
         </Card>
       ) : (
@@ -89,7 +92,11 @@ export default function Settings() {
                 <Button
                   secondary
                   onPress={() =>
-                    attempt(() => Share.share({ message: s.userId! }))
+                    attempt(async () => {
+                      const result = await shareText(s.userId!);
+                      if (result === "copied")
+                        setMessage("User ID copied. Share it with your admin.");
+                    })
                   }
                 >
                   Share user ID with admin
@@ -130,8 +137,10 @@ export default function Settings() {
                         const { error } = await supabase!.auth.signInWithOtp({
                           email: email.trim(),
                           options: {
-                            emailRedirectTo:
-                              Linking.createURL("/auth/callback"),
+                            emailRedirectTo: new URL(
+                              "/auth/callback",
+                              window.location.origin,
+                            ).href,
                           },
                         });
                         if (error) throw error;
@@ -146,6 +155,37 @@ export default function Settings() {
                 >
                   Email me a sign-in link
                 </Button>
+                <Input
+                  label="Email code (if included in your email)"
+                  value={code}
+                  onChangeText={setCode}
+                  keyboardType="numeric"
+                />
+                {code !== "" && (
+                  <Button
+                    secondary
+                    disabled={busy}
+                    onPress={() =>
+                      attempt(async () => {
+                        setBusy(true);
+                        try {
+                          const { error } = await supabase!.auth.verifyOtp({
+                            email: email.trim(),
+                            token: code.trim(),
+                            type: "email",
+                          });
+                          if (error) throw error;
+                          setCode("");
+                          setMessage("Signed in.");
+                        } finally {
+                          setBusy(false);
+                        }
+                      })
+                    }
+                  >
+                    Verify email code
+                  </Button>
+                )}
               </>
             )}
           </Card>

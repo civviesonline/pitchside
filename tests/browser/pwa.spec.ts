@@ -1,0 +1,240 @@
+import { test, expect, type Page } from "@playwright/test";
+import { readFile, writeFile } from "node:fs/promises";
+async function ready(page: Page) {
+  await page.goto("/");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          "controllerchange",
+          () => resolve(),
+          { once: true },
+        ),
+      );
+  });
+  await expect(page.getByText("Matchday", { exact: true })).toBeVisible();
+}
+async function scorer(page: Page) {
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page.getByRole("button", { name: "Try scorer controls" }).click();
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await page.getByRole("button", { name: "Open live scorer" }).click();
+}
+async function saved(page: Page) {
+  return page.evaluate(
+    async () =>
+      new Promise<any>((resolve, reject) => {
+        const open = indexedDB.open("pitchside-pwa");
+        open.onsuccess = () => {
+          const request = open.result
+            .transaction("settings")
+            .objectStore("settings")
+            .get("pitchside-demo-v1");
+          request.onsuccess = () => resolve(JSON.parse(request.result ?? "{}"));
+          request.onerror = () => reject(request.error);
+        };
+      }),
+  );
+}
+test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF exports", async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await ready(page);
+  const manifest = await page.evaluate(async () => {
+    const url = (
+      document.querySelector("link[rel=manifest]") as HTMLLinkElement
+    ).href;
+    return (await fetch(url)).json();
+  });
+  expect(manifest.display).toBe("standalone");
+  expect(manifest.start_url).toContain("/");
+  expect(manifest.icons.map((i: any) => i.sizes)).toContain("512x512");
+  expect(
+    await page.locator("link[rel=apple-touch-icon]").getAttribute("href"),
+  ).toContain("apple-touch-icon");
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await expect(page.getByText(/Offline ready\./)).toBeVisible();
+  await page.screenshot({
+    path: "artifacts/pwa-install-android.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("Matchday", { exact: true })).toBeVisible();
+  await scorer(page);
+  await page.getByRole("button", { name: "Goal for Northside FC" }).click();
+  await page
+    .getByRole("button", { name: "Tunde A.", exact: true })
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: "Femi A.", exact: true })
+    .last()
+    .click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const before = await saved(page);
+  expect(before.ops.filter((o: any) => o.kind === "event.add")).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByLabel("3", { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await scorer(page);
+  page.on("dialog", (d) => d.accept());
+  await page
+    .getByRole("button", { name: "Referee whistle · end match" })
+    .click();
+  await page.getByRole("button", { name: "Tunde A.", exact: true }).click();
+  await expect(page.getByText("Match report", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Prepare result image", exact: true })
+    .click();
+  const image = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save image", exact: true }).click();
+  await (await image).saveAs("artifacts/pwa-result.png");
+  await page.getByRole("button", { name: "Export PDF", exact: true }).click();
+  const pdf = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PDF", exact: true }).click();
+  const result = await pdf;
+  expect(result.suggestedFilename()).toBe("pitchside-match-report.pdf");
+  await result.saveAs("artifacts/pwa-result.pdf");
+  await page.screenshot({
+    path: "artifacts/pwa-report-offline.png",
+    fullPage: true,
+  });
+  await context.setOffline(false);
+  expect(errors).toEqual([]);
+});
+test("two PWA tabs keep both offline actions", async ({ page, context }) => {
+  await ready(page);
+  const second = await context.newPage();
+  await ready(second);
+  await scorer(page);
+  await scorer(second);
+  await context.setOffline(true);
+  await Promise.all([
+    page.getByRole("button", { name: "Goal for Northside FC" }).click(),
+    second.getByRole("button", { name: "Goal for Northside FC" }).click(),
+  ]);
+  await Promise.all([
+    page.getByRole("button", { name: "Done", exact: true }).click(),
+    second.getByRole("button", { name: "Done", exact: true }).click(),
+  ]);
+  await expect
+    .poll(
+      async () =>
+        (await saved(page)).ops.filter((o: any) => o.kind === "event.add")
+          .length,
+    )
+    .toBe(2);
+  await second.close();
+  await page.reload();
+  await expect(page.getByLabel("4", { exact: true })).toHaveCount(1);
+  await context.setOffline(false);
+});
+test("API failures and sign-in URLs are never cached as successful data", async ({
+  page,
+  context,
+}) => {
+  await ready(page);
+  expect(
+    await page.evaluate(
+      async () => (await fetch("/api/not-a-real-endpoint")).status,
+    ),
+  ).toBe(404);
+  await page.goto("/auth/callback?code=not-a-real-code");
+  await context.setOffline(true);
+  expect(
+    await page.evaluate(async () => {
+      try {
+        await fetch("/api/not-a-real-endpoint");
+        return false;
+      } catch {
+        return true;
+      }
+    }),
+  ).toBe(true);
+  const cached = await page.evaluate(async () => {
+    const urls: string[] = [];
+    for (const name of await caches.keys())
+      for (const req of await (await caches.open(name)).keys())
+        urls.push(req.url);
+    return urls;
+  });
+  expect(
+    cached.some(
+      (url) =>
+        url.includes("/api/") ||
+        url.includes("?code=") ||
+        url.includes("supabase"),
+    ),
+  ).toBe(false);
+  await context.setOffline(false);
+});
+test("iPhone installation instructions and installed-mode state", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+  });
+  const page = await context.newPage();
+  await ready(page);
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page
+    .getByRole("button", { name: "Install Pitchside", exact: true })
+    .click();
+  await expect(page.getByText("1. Open this link in Safari.")).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = await page
+        .getByRole("button", { name: "Got it", exact: true })
+        .boundingBox();
+      return box ? Math.round(box.y + box.height) : 9999;
+    })
+    .toBeLessThanOrEqual(844);
+  await page.screenshot({ path: "artifacts/pwa-install-iphone.png" });
+  await page.getByRole("button", { name: "Got it", exact: true }).click();
+  await context.close();
+});
+test("a waiting app update is explicit and keeps the durable queue across reload", async ({
+  page,
+}) => {
+  await ready(page);
+  await scorer(page);
+  await page.getByRole("button", { name: "Goal for Northside FC" }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const count = (await saved(page)).ops.length;
+  const path = "artifacts/pwa-host/sw.js",
+    original = await readFile(path, "utf8");
+  try {
+    await writeFile(path, original + "\n// isolated upgrade test\n");
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      await registration!.update();
+    });
+    await expect(
+      page.getByRole("button", { name: "Update app", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Update app", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Update app", exact: true }),
+    ).toHaveCount(0);
+    await expect(page.getByLabel("3", { exact: true })).toHaveCount(1);
+    expect((await saved(page)).ops.length).toBe(count);
+  } finally {
+    await writeFile(path, original);
+  }
+});

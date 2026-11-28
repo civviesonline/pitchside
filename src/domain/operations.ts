@@ -1,3 +1,4 @@
+import type { QueueWrite } from "./persistence";
 import type {
   Match,
   MatchEvent,
@@ -145,7 +146,10 @@ export class DurableQueue {
   constructor(
     private port: {
       read: () => { base: Snapshot; ops: Operation[] };
-      write: (state: { base: Snapshot; ops: Operation[] }) => Promise<void>;
+      write: (
+        state: { base: Snapshot; ops: Operation[] },
+        intent?: QueueWrite,
+      ) => Promise<void | boolean>;
       send: (op: Operation) => Promise<{ id: string }>;
       canSync: () => boolean;
       owner: () => string;
@@ -154,23 +158,34 @@ export class DurableQueue {
   enqueue(op: Operation) {
     return this.serial(async () => {
       const s = this.port.read();
-      await this.port.write({ ...s, ops: [...s.ops, op] });
+      await this.port.write(
+        { ...s, ops: [...s.ops, op] },
+        { type: "enqueue", op },
+      );
     });
   }
   replaceBase(base: Snapshot, accept: () => boolean = () => true) {
     return this.serial(async () => {
       if (!accept()) return false;
-      await this.port.write({ base, ops: this.port.read().ops });
-      return true;
+      const accepted = await this.port.write(
+        { base, ops: this.port.read().ops },
+        { type: "snapshot" },
+      );
+      return accepted !== false;
     });
   }
   remove(id: string) {
     return this.serial(async () => {
       const s = this.port.read();
-      await this.port.write({
-        ...s,
-        ops: s.ops.filter((o) => o.id !== id || o.owner !== this.port.owner()),
-      });
+      await this.port.write(
+        {
+          ...s,
+          ops: s.ops.filter(
+            (o) => o.id !== id || o.owner !== this.port.owner(),
+          ),
+        },
+        { type: "discard", id, owner: this.port.owner() },
+      );
     });
   }
   private serial<T>(fn: () => Promise<T>) {
@@ -196,30 +211,42 @@ export class DurableQueue {
         } catch (error) {
           await this.serial(async () => {
             const s = this.port.read();
-            await this.port.write({
-              ...s,
-              ops: s.ops.map((o) =>
-                o.id === op.id
-                  ? {
-                      ...o,
-                      error:
-                        error instanceof Error ? error.message : "Sync failed",
-                    }
-                  : o,
-              ),
-            });
+            await this.port.write(
+              {
+                ...s,
+                ops: s.ops.map((o) =>
+                  o.id === op.id
+                    ? {
+                        ...o,
+                        error:
+                          error instanceof Error
+                            ? error.message
+                            : "Sync failed",
+                      }
+                    : o,
+                ),
+              },
+              {
+                type: "error",
+                id: op.id,
+                error: error instanceof Error ? error.message : "Sync failed",
+              },
+            );
           });
           break;
         }
         await this.serial(async () => {
           const s = this.port.read();
-          await this.port.write({
-            base:
-              s.base.tournament.id === op.tournamentId
-                ? applyLocal(s.base, op)
-                : s.base,
-            ops: s.ops.filter((o) => o.id !== op.id),
-          });
+          await this.port.write(
+            {
+              base:
+                s.base.tournament.id === op.tournamentId
+                  ? applyLocal(s.base, op)
+                  : s.base,
+              ops: s.ops.filter((o) => o.id !== op.id),
+            },
+            { type: "ack", op },
+          );
         });
       }
     } finally {

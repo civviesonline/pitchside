@@ -1,25 +1,44 @@
-# Pitchside verification
+# Pitchside PWA verification
 
 ## Scope
 
-Native Expo app in this repository only. The parent Splash House application and its live database/deployment were not changed. Version 1 is the written core plus the attached add-on. No public registration/approval, knockout generator or forfeits.
+Mobile-first, installable PWA for Android Chrome and iPhone Safari/Home Screen. The existing Expo Router / React Native Web interface, tournament schema and security model are preserved. The parent Splash House app/database/deployment were not changed.
 
-## Evidence
+## Passed checks
 
-- TypeScript strict check passed.
-- Nine domain/queue tests passed: derived scores/standings and tiebreaks; award weights/positions; clock pause/resume/background/half-time/added time; own-goal and delete/override corrections; reversible substitutions; failed storage, lost/wrong acknowledgements, actor isolation and stale snapshots; unused goalkeeper exclusion.
-- Real local PostgreSQL 17 checks passed against a disposable database: public read-only grants/RLS, scoped scorer/admin writes, cross-team player rejection, idempotent receipts and immutable audit, snapshot/derived views, defaults and substitution restoration, skipped-lineup POTM and repeatable seed.
-- Three mobile-width browser flows passed with no captured page errors: viewer/scorer separation, unassigned goal plus undo and reload, goal → scorer → assist in three taps, saved queued edits, full time/POTM/report, PNG download, table/awards and 320px squad/pitch layouts.
-- PNG was inspected and measured at **1080 × 1350**. Browser screenshots cover Matches, scorer, goal sheet, table, awards, squad and formation. Artifacts are local and ignored by Git.
-- Web and iOS exports passed. Combined all-platform export was terminated by the local environment; separate exports with limited workers avoid that resource spike. Optimized Android and iOS bundles are approximately 3.7 MB each, and only the three used font files are included. Final checks also covered restoring attributed goals after reload.
+- Strict TypeScript check and production PWA build.
+- **13 domain/queue/persistence tests**: scoring/own goals/deletion/manual overrides, standings/tiebreaks, awards, countdown across pause/resume/half-time/background, substitution undo, storage failure/lost or mismatched acknowledgements, stale snapshots, cross-tab queue merging and update refusal while cloud actions remain durable.
+- **Five production PWA browser tests**: manifest and icons; controlled offline cold reload; three-tap attribution and retained score after reload; offline 1080 × 1350 PNG and downloadable PDF generation; two tabs preserving both offline actions; API/auth-URL cache exclusions; iPhone installation guidance; real waiting-worker activation retaining the durable queue.
+- **Three regression browser tests** against the production PWA: viewer/scorer controls, goal/undo/reload, full-time/POTM/report, table/awards and 320px squad/formation layouts. No captured page errors in the main scoring/export flows.
+- Real isolated PostgreSQL 17 tests: RLS/read-only grants, scoped scorer/admin mutations, cross-team/tournament rejection, receipts/audit, snapshots, defaults, reversible substitutions, skipped-lineup POTM and repeatable seed. The test cluster was stopped afterward. No live database was contacted.
+- PNG export measured at **1080 × 1350**; PDF has a valid `%PDF-1.3` header. The app icon exports are 192px, 512px, maskable 512px and Apple touch 180px, with an SVG source. CircleDot artwork is from the installed Lucide library; its license accompanies the public icons.
 
-## Boundaries not yet verified
+The production service worker contains a content hash and a complete list of public build assets. It never caches API data or sessions. IndexedDB transactions merge individual mutation intents across tabs. Authentication uses browser-managed Supabase locking, PKCE magic links, and an optional email-code path for iPhone installed-app/browser storage separation.
 
-No dedicated cloud Supabase project has been supplied. No live remote migrations were applied, emails sent, cloud scorer sessions established or two-device Realtime/queue replay measured. Local database tests are not a live-project test. Physical Expo Go camera/deep-link/share-sheet behaviour, native cold start and clock drift still require iPhone/Android acceptance. There is no App Store/Play Store submission or production release.
+Browser artifacts are in ignored `artifacts/`: PWA install guidance, offline report, result PNG/PDF, and mobile scorer/table/squad/formation screenshots. Tests use real Chromium service workers and simulated network loss, not only a navigator-online flag.
 
-## Disposable SQL test cluster
+## Acceptance still required
 
-Only create this cluster if those paths are unused. PostgreSQL 17 tools must be installed. Run as an unprivileged user, never as root:
+Automated iPhone viewport/user-agent checks do **not** equal a physical iPhone or Safari-engine acceptance test. WebKit 27.2 was downloaded, but this host lacks libicu74, libxml2 and libjpeg-turbo8 required to launch it; no system packages were installed. Check Safari/Home Screen installation, keyboard, system sharing and wake-lock behaviour on an actual iPhone, plus Android Home Screen installation.
+
+The dedicated Supabase project/credentials are still missing. Live email delivery, authenticated cloud replay, two-device Realtime, clock drift and venue-data timings remain unverified. No cloud migrations or real-match mutations were simulated as successful. Offline startup requires a prior complete online visit; browsers can evict or clear stored data, and background sync after OS termination is not promised.
+
+## Reproduce
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run test:pwa
+npm run preview
+# In another terminal:
+PLAYWRIGHT_BASE_URL=http://localhost:4173 npm run test:browser
+```
+
+Production tests copy the build to `artifacts/pwa-host` and run on isolated port 4174, so update tests do not mutate `dist`. Chromium executable defaults to `/usr/bin/chromium`; set PLAYWRIGHT_CHROMIUM_EXECUTABLE if needed. The normal production preview is port 4173.
+
+For SQL tests only, create the disposable PG17 cluster if the following paths are unused, as an unprivileged user:
 
 ```sh
 mkdir -p /tmp/pitchside-db-socket
@@ -29,14 +48,12 @@ python3 scripts/test_db.py
 /usr/lib/postgresql/17/bin/pg_ctl -D /tmp/pitchside-pg stop -m fast
 ```
 
-Tests refuse any other data_directory, create a fresh UTF-8 database, and drop only that database afterward. The cluster listens on its local socket only, with no TCP interface. Never point this test harness at a live project.
+The harness refuses any other data_directory, creates/drops only a fresh disposable UTF-8 database and never uses live credentials.
 
-## Dependency advisory (open)
+## Open dependency advisory
 
-Source: npm audit; [GHSA-g3hv-75wg-m249 / CVE-2026-118764](https://github.com/advisories/GHSA-g3hv-75wg-m249). Resolved path in package-lock.json: Expo 58.1.0 → @expo/fingerprint 0.22.0 → minimatch 10.2.6. The advisory affects >=7.0.0,<11.0.1 and identifies amplification of attacker-controlled glob patterns at optimizationLevel >=2. This copy is pulled in by Expo's build/fingerprint tooling; no user-supplied glob is intentionally accepted in Pitchside. That scope is an inference from the dependency path and app source, not a claim the package is patched.
+npm's report identifies [GHSA-g3hv-75wg-m249 / CVE-2026-118764](https://github.com/advisories/GHSA-g3hv-75wg-m249) in `expo@58.1.0 → @expo/fingerprint@0.22.0 → minimatch@10.2.6`. It affects >=7.0.0,<11.0.1 and concerns attacker-controlled glob amplification. The observed copy is in the build/fingerprint tooling path; no app feature intentionally accepts a glob. That scope is an inference, not a verified patch or dismissal.
 
-npm reports three moderate entries for this one chain (including the parents). The suggested force fix downgrades Expo to SDK52; a major minimatch override needs compatibility checks. No fix, dismissal or risk acceptance is claimed. Recheck a compatible upstream update before production release. Inventory: uncommitted/new package-lock.json during construction; its final content digest is recorded below.
+Three moderate npm entries describe this one chain. npm's force fix would downgrade Expo to SDK52. No forced downgrade, unverified major override, dismissal or risk acceptance was applied. Recheck a compatible upstream update before a live-tournament release.
 
-package-lock.json SHA256: `20c6f0cc524bc7a7494bfae2bbbd2619beaf947274baccda1a6b6d05c704fc79`.
-
-Local stage commits were kept per delivery step. Source publication does not activate a database or submit a native store build.
+Final package-lock.json SHA256: `ae2c06388af6c002d11b57c95b15290e938fd1e5ae7f05320eb6ed03e4dbc715`.

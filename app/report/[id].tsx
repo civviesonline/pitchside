@@ -1,9 +1,14 @@
-import { useRef, useState, type ElementRef } from "react";
-import { View, Platform, Share, Text, useWindowDimensions } from "react-native";
+import { useRef, useState, useEffect, type ElementRef } from "react";
+import { View, useWindowDimensions } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
-import { captureRef } from "react-native-view-shot";
-import * as Sharing from "expo-sharing";
-import * as Print from "expo-print";
+import { resultImage } from "../../src/lib/report-image";
+import {
+  shareFile,
+  shareText,
+  downloadFile,
+  createPdf,
+} from "../../src/lib/browser";
+
 import {
   Page,
   Back,
@@ -14,6 +19,7 @@ import {
   Button,
   Input,
   styles,
+  Sheet,
 } from "../../src/components/ui";
 import { ResultCard } from "../../src/components/result-card";
 import { Scoreboard, EventRow } from "../../src/components/match";
@@ -24,7 +30,7 @@ import {
   teamFor,
   standings,
 } from "../../src/domain/football";
-import { reportText, reportHtml } from "../../src/lib/report";
+import { reportText } from "../../src/lib/report";
 import { attempt } from "../../src/lib/actions";
 import { C } from "../../src/lib/theme";
 export default function Report() {
@@ -38,7 +44,14 @@ export default function Report() {
   const ref = useRef<ElementRef<typeof View>>(null),
     [note, setNote] = useState(m?.report_note ?? ""),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(""),
+    [imageFile, setImageFile] = useState<File | null>(null),
+    [pdfFile, setPdfFile] = useState<File | null>(null);
+  const content = m ? reportText(d, m) : "";
+  useEffect(() => {
+    setImageFile(null);
+    setPdfFile(null);
+  }, [content]);
   if (!m)
     return (
       <Page>
@@ -70,41 +83,8 @@ export default function Report() {
     attempt(async () => {
       setBusy(true);
       try {
-        if (Platform.OS === "web") {
-          const { toBlob } = await import("html-to-image");
-          const blob = await toBlob(ref.current as unknown as HTMLElement, {
-            pixelRatio: 3,
-            backgroundColor: C.bg,
-          });
-          if (!blob) throw Error("Could not generate the image");
-          const file = new File([blob], "pitchside-result.png", {
-            type: "image/png",
-          });
-          if (navigator.canShare?.({ files: [file] }))
-            await navigator.share({ files: [file], title: "Pitchside result" });
-          else {
-            const url = URL.createObjectURL(blob),
-              a = document.createElement("a");
-            a.href = url;
-            a.download = file.name;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 10000);
-            setMessage("Image saved. Attach it in WhatsApp.");
-          }
-        } else {
-          const uri = await captureRef(ref, {
-            format: "png",
-            quality: 1,
-            width: 1080,
-            height: 1350,
-          });
-          if (!(await Sharing.isAvailableAsync()))
-            throw Error("Sharing is unavailable on this device");
-          await Sharing.shareAsync(uri, {
-            mimeType: "image/png",
-            dialogTitle: "Share result to WhatsApp",
-          });
-        }
+        setImageFile(await resultImage(d, m));
+        setMessage("Image ready. Share it or save a copy.");
       } finally {
         setBusy(false);
       }
@@ -257,14 +237,41 @@ export default function Report() {
         </View>
       </View>
       <Button disabled={busy} onPress={image}>
-        {busy ? "Preparing image…" : "Share result image"}
+        {busy ? "Preparing image…" : "Prepare result image"}
       </Button>
+      {imageFile && (
+        <View style={styles.row}>
+          <Button
+            secondary
+            style={{ flex: 1 }}
+            onPress={() =>
+              attempt(async () => {
+                const result = await shareFile(imageFile);
+                if (result === "downloaded")
+                  setMessage("Image download started.");
+              })
+            }
+          >
+            Share image
+          </Button>
+          <Button
+            secondary
+            style={{ flex: 1 }}
+            onPress={() => downloadFile(imageFile)}
+          >
+            Save image
+          </Button>
+        </View>
+      )}
       <View style={styles.row}>
         <Button
           secondary
           style={{ flex: 1 }}
           onPress={() =>
-            attempt(() => Share.share({ message: reportText(d, m) }))
+            attempt(async () => {
+              const result = await shareText(reportText(d, m));
+              if (result === "copied") setMessage("Result summary copied.");
+            })
           }
         >
           Share text
@@ -274,17 +281,23 @@ export default function Report() {
           style={{ flex: 1 }}
           onPress={() =>
             attempt(async () => {
-              if (Platform.OS === "web")
-                await Print.printAsync({ html: reportHtml(d, m) });
-              else {
-                const pdf = await Print.printToFileAsync({
-                  html: reportHtml(d, m),
-                });
-                await Sharing.shareAsync(pdf.uri, {
-                  mimeType: "application/pdf",
-                  UTI: "com.adobe.pdf",
-                });
-              }
+              const lineups = [m.home_team_id, m.away_team_id]
+                .map(
+                  (t) =>
+                    `${teamFor(d, t)?.name}: ${
+                      d.lineups
+                        .filter((l) => l.match_id === m.id && l.team_id === t)
+                        .map(
+                          (l) =>
+                            `${playerName(d, l.player_id)} (${l.role}${l.is_captain ? ", C" : ""})`,
+                        )
+                        .join(", ") || "Full squad"
+                    }`,
+                )
+                .join("\n");
+              setPdfFile(
+                await createPdf(reportText(d, m) + "\n\nLineups\n" + lineups),
+              );
             })
           }
         >
@@ -292,6 +305,22 @@ export default function Report() {
         </Button>
       </View>
       {message !== "" && <Body>{message}</Body>}
+      <Sheet
+        visible={Boolean(pdfFile)}
+        title="Your PDF is ready"
+        onClose={() => setPdfFile(null)}
+      >
+        <Body>Save this match report, or choose an app to share it.</Body>
+        <Button onPress={() => pdfFile && downloadFile(pdfFile)}>
+          Download PDF
+        </Button>
+        <Button
+          secondary
+          onPress={() => pdfFile && attempt(() => shareFile(pdfFile))}
+        >
+          Share PDF
+        </Button>
+      </Sheet>
     </Page>
   );
 }

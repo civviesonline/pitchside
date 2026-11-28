@@ -6,10 +6,11 @@
     "scheme": "pitchside",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "plugins": ["expo-router", "expo-status-bar", "expo-font", "expo-sharing"],
+    "plugins": ["expo-router", "expo-font"],
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./public/icons/icon-192.png"
     },
     "ios": {
       "supportsTablet": true,
@@ -20,6 +21,7 @@
     },
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "platforms": ["web"]
   }
 }

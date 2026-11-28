@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { StatusBar } from "expo-status-bar";
+import { PwaManager, PwaNotice } from "../src/components/pwa";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts } from "expo-font";
 import { BricolageGrotesque_700Bold } from "@expo-google-fonts/bricolage-grotesque/700Bold";
@@ -16,7 +16,8 @@ export default function Root() {
   return (
     <SafeAreaProvider>
       <Providers>
-        <StatusBar style="light" />
+        <PwaManager />
+        <PwaNotice />
         <Stack
           screenOptions={{
             headerShown: false,

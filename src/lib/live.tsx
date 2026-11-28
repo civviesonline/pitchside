@@ -1,12 +1,17 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { storage, onStoredChange } from "./storage";
 import { useEffect } from "react";
-import NetInfo from "@react-native-community/netinfo";
-import { AppState } from "react-native";
-import { useQuery, QueryClientProvider } from "@tanstack/react-query";
-import * as Linking from "expo-linking";
+
+import {
+  useQuery,
+  QueryClientProvider,
+  onlineManager,
+  focusManager,
+} from "@tanstack/react-query";
+
 import { supabase } from "./supabase";
 import {
   acceptSnapshot,
+  cacheKey,
   actor,
   hydrate,
   queue,
@@ -16,13 +21,22 @@ import {
 import type { Snapshot } from "../domain/types";
 
 import { queryClient } from "./query";
-async function authLink(url: string) {
+async function authLink(value: string) {
   if (!supabase) return;
-  const parsed = new URL(url);
+  const parsed = new URL(value, window.location.origin);
   const code = parsed.searchParams.get("code");
-  if (code) {
+  if (!code) return;
+  try {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) useApp.setState({ error: error.message });
+    if (error)
+      useApp.setState({
+        error:
+          "Sign-in could not finish. Request another link or enter the email code in Settings.",
+      });
+  } catch {
+    useApp.setState({ error: "Reconnect to finish signing in." });
+  } finally {
+    window.history.replaceState(null, "", parsed.pathname);
   }
 }
 export function LiveProvider({ children }: { children: React.ReactNode }) {
@@ -30,27 +44,44 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     ready = useApp((s) => s.ready),
     mode = useApp((s) => s.mode),
     user = useApp((s) => s.userId),
-    online = useApp((s) => s.online);
+    online = useApp((s) => s.online),
+    pendingCount = useApp(
+      (s) =>
+        s.ops.filter((o) => o.owner === (s.mode === "demo" ? "demo" : s.userId))
+          .length,
+    );
   useEffect(() => {
     void hydrate();
-    const network = NetInfo.addEventListener((s) => {
-      useApp.setState({
-        online: s.isConnected !== false && s.isInternetReachable !== false,
-      });
-      if (s.isConnected) {
+    const network = () => {
+      const online = navigator.onLine;
+      useApp.setState({ online });
+      onlineManager.setOnline(online);
+      if (online) {
         void syncQueue();
         void queryClient.invalidateQueries();
       }
-    });
-    const app = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        void syncQueue();
-        void queryClient.invalidateQueries();
-      }
+    };
+    const visible = () => {
+      const active = document.visibilityState === "visible";
+      focusManager.setFocused(active);
+      if (active) {
+        void hydrate();
+        network();
+        supabase?.auth.startAutoRefresh();
+      } else supabase?.auth.stopAutoRefresh();
+    };
+    network();
+    window.addEventListener("online", network);
+    window.addEventListener("offline", network);
+    document.addEventListener("visibilitychange", visible);
+    const unsubscribe = onStoredChange((key) => {
+      if (key === cacheKey) void hydrate();
     });
     return () => {
-      network();
-      app.remove();
+      window.removeEventListener("online", network);
+      window.removeEventListener("offline", network);
+      document.removeEventListener("visibilitychange", visible);
+      unsubscribe();
     };
   }, []);
   useEffect(() => {
@@ -70,13 +101,12 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       });
       void queryClient.invalidateQueries();
     });
-    void Linking.getInitialURL().then((url) => {
-      if (url) void authLink(url);
-    });
-    const link = Linking.addEventListener("url", (e) => void authLink(e.url));
+    void authLink(window.location.href);
+    const link = () => void authLink(window.location.href);
+    window.addEventListener("popstate", link);
     return () => {
       sub.subscription.unsubscribe();
-      link.remove();
+      window.removeEventListener("popstate", link);
     };
   }, []);
   useEffect(() => {
@@ -85,7 +115,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     const key = "pitchside-role-hint:" + user + ":" + id;
     void (async () => {
       try {
-        const cached = await AsyncStorage.getItem(key);
+        const cached = await storage.getItem(key);
         if (!cancelled && (cached === "admin" || cached === "scorer"))
           useApp.setState({ role: cached });
         const { data, error } = await supabase!
@@ -97,8 +127,8 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         if (cancelled || error) return;
         const role = data?.role ?? null;
         useApp.setState({ role });
-        if (role) await AsyncStorage.setItem(key, role);
-        else await AsyncStorage.removeItem(key);
+        if (role) await storage.setItem(key, role);
+        else await storage.removeItem(key);
       } catch {
         /* Offline role hints only enable local queueing; RPC always reauthorizes. */
       }
@@ -194,13 +224,11 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   }, [id, mode]);
   useEffect(() => {
     if (mode === "cloud" && ready) {
-      void queue
-        .flush()
-        .then(() =>
-          queryClient.invalidateQueries({ queryKey: ["snapshot", id] }),
-        );
+      void syncQueue().then(() =>
+        queryClient.invalidateQueries({ queryKey: ["snapshot", id] }),
+      );
     }
-  }, [ready, user, id, mode]);
+  }, [ready, user, id, mode, online, pendingCount]);
   return children;
 }
 export function Providers({ children }: { children: React.ReactNode }) {

@@ -1,9 +1,9 @@
 import { LastChanges } from "../../src/components/audit";
 import { useEffect, useState, useCallback } from "react";
-import { View, Text, Pressable, Platform } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
-import * as Haptics from "expo-haptics";
-import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import { haptic, keepScreenAwake } from "../../src/lib/browser";
+
 import {
   Page,
   Back,
@@ -56,15 +56,7 @@ export default function LiveScorer() {
     [away, setAway] = useState(""),
     [toast, setToast] = useState<string | null>(null);
   const edit = canEdit();
-  useFocusEffect(
-    useCallback(() => {
-      if (Platform.OS !== "web")
-        void activateKeepAwakeAsync("scorer").catch(() => {});
-      return () => {
-        if (Platform.OS !== "web") void deactivateKeepAwake("scorer");
-      };
-    }, []),
-  );
+  useFocusEffect(useCallback(() => keepScreenAwake(), []));
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 8000);
@@ -102,17 +94,13 @@ export default function LiveScorer() {
       });
       setGoal(eventId);
       setToast(eventId);
-      if (Platform.OS !== "web")
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Success,
-        );
+      haptic("goal");
     });
   const undo = (eventId: string) =>
     attempt(async () => {
       await dispatch("event.delete", { id: eventId, match_id: m.id });
       setToast(null);
-      if (Platform.OS !== "web")
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      haptic("undo");
     });
   return (
     <Page>
