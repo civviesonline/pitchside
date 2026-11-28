@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Pitchside",
+    "slug": "pitchside",
+    "version": "1.0.0",
+    "scheme": "pitchside",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "plugins": ["expo-router", "expo-status-bar", "expo-font", "expo-sharing"],
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.civviesonline.pitchside"
+    },
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

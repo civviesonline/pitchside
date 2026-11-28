@@ -57,6 +57,25 @@ try:
     auth(f"select public.assign_scorer('{t1}','{other}','scorer')",user=scorer,fail=True)
     assert auth("select count(*) from public.operation_receipts",user=other)=='2'
     q("set role anon;select * from public.operation_receipts",fail=True)
+    snapshot=json.loads(q(f"set role anon;select public.read_tournament('{t1}')"))
+    assert snapshot['tournament']['id']==t1 and len(snapshot['matches'])==1
+    assert len(snapshot['serverStandings'])==2 and 'added_played_ms' in snapshot['matches'][0]
+    # A single side may save a lineup while the other skips it.
+    op('potm.save',dict(id=str(uuid.uuid4()),match_id=m,player_id=p1))
+    op('tournament.defaults',dict(default_format='single',default_duration_minutes=60,halftime_minutes=0))
+    assert q(f"select default_duration_minutes from public.tournaments where id='{t1}'")=='60'
+    # Make a clean match and real starter/sub to exercise reversible substitutions.
+    sm=str(uuid.uuid4());sp=str(uuid.uuid4())
+    op('player.save',dict(id=sp,team_id=a,name='Sub player',position='MF'))
+    op('match.save',dict(id=sm,home_team_id=a,away_team_id=b,kickoff_at='2026-12-02T14:00:00Z'))
+    op('lineup.save',dict(match_id=sm,team_id=a,formation='4-3-3',players=[dict(player_id=p1,role='starter'),dict(player_id=sp,role='sub')]))
+    se=str(uuid.uuid4());op('event.add',dict(id=se,match_id=sm,team_id=a,type='sub',minute=5,player_id=p1,player_on_id=sp))
+    assert q(f"select role||':'||played from public.match_lineups where match_id='{sm}' and player_id='{sp}'")=='starter:true'
+    op('event.delete',dict(id=se,match_id=sm))
+    assert q(f"select role||':'||played from public.match_lineups where match_id='{sm}' and player_id='{sp}'")=='sub:false'
+    op('match.patch',dict(id=sm,status='finished',timer_state='ended',added_played_ms=120000))
+    op('potm.save',dict(id=str(uuid.uuid4()),match_id=sm,player_id=p2))
+    print('PASS: read snapshot, canonical views, tournament defaults, skipped-lineup POTM and substitution undo')
     print('PASS: public read-only viewers, tournament scoping, cross-team player rejection, scorer/admin separation and private receipts')
     seed_id=json.loads((ROOT/'src/data/seed.json').read_text())['tournament']['id']
     # A separate sample tournament: no existing test/real tournament is changed.

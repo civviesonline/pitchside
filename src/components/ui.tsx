@@ -1,0 +1,500 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  ScrollView,
+  Modal,
+  Animated,
+  TextInput,
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+import { X, ChevronLeft, WifiOff } from "lucide-react-native";
+import { router } from "expo-router";
+import { C, F } from "../lib/theme";
+import { useApp, actor } from "../state/store";
+import type { Team } from "../domain/types";
+
+export function Label({
+  children,
+  color = C.muted,
+}: {
+  children: React.ReactNode;
+  color?: string;
+}) {
+  return <Text style={[styles.label, { color }]}>{children}</Text>;
+}
+export function Title({ children }: { children: React.ReactNode }) {
+  return <Text style={styles.title}>{children}</Text>;
+}
+export function Body({
+  children,
+  muted = false,
+}: {
+  children: React.ReactNode;
+  muted?: boolean;
+}) {
+  return (
+    <Text style={[styles.body, { color: muted ? C.muted : C.text }]}>
+      {children}
+    </Text>
+  );
+}
+export function Card({
+  children,
+  accent = false,
+}: {
+  children: React.ReactNode;
+  accent?: boolean;
+}) {
+  return (
+    <View style={[styles.card, accent && { borderColor: C.lime }]}>
+      {children}
+    </View>
+  );
+}
+export function Button({
+  children,
+  onPress,
+  secondary = false,
+  disabled = false,
+  danger = false,
+  label,
+  style,
+}: {
+  children: React.ReactNode;
+  onPress: () => void;
+  secondary?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  label?: string;
+  style?: object;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        label ?? (typeof children === "string" ? children : undefined)
+      }
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        secondary && styles.secondary,
+        danger && { borderColor: C.red },
+        disabled && { opacity: 0.4 },
+        pressed && { opacity: 0.75 },
+        style,
+      ]}
+    >
+      <Text
+        style={[
+          styles.buttonText,
+          { color: secondary ? (danger ? C.red : C.text) : C.bg },
+        ]}
+      >
+        {children}
+      </Text>
+    </Pressable>
+  );
+}
+export function IconButton({
+  icon: Icon,
+  label,
+  onPress,
+}: {
+  icon: React.ComponentType<any>;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={styles.iconButton}
+    >
+      <Icon color={C.text} size={21} strokeWidth={1.8} />
+    </Pressable>
+  );
+}
+export function Chip({
+  children,
+  selected = false,
+  onPress,
+  amber = false,
+}: {
+  children: React.ReactNode;
+  selected?: boolean;
+  onPress: () => void;
+  amber?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[
+        styles.chip,
+        selected && {
+          backgroundColor: amber ? C.amber : C.lime,
+          borderColor: amber ? C.amber : C.lime,
+        },
+      ]}
+    >
+      <Text style={[styles.chipText, selected && { color: C.bg }]}>
+        {children}
+      </Text>
+    </Pressable>
+  );
+}
+export function Input({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType,
+  multiline = false,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder?: string;
+  keyboardType?: "default" | "numeric" | "email-address";
+  multiline?: boolean;
+}) {
+  return (
+    <View style={{ gap: 7 }}>
+      <Label>{label}</Label>
+      <TextInput
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={C.muted}
+        keyboardType={keyboardType}
+        multiline={multiline}
+        autoCapitalize={keyboardType === "email-address" ? "none" : "sentences"}
+        style={[
+          styles.input,
+          multiline && { minHeight: 100, textAlignVertical: "top" },
+        ]}
+      />
+    </View>
+  );
+}
+export function Crest({ team, size = 42 }: { team?: Team; size?: number }) {
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: team?.crest_color ?? C.raised,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Text
+        style={{ fontFamily: F.bold, color: "#FFFFFF", fontSize: size / 3 }}
+      >
+        {team?.short_code ?? "—"}
+      </Text>
+    </View>
+  );
+}
+export function Back({ label = "Matches" }: { label?: string }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={"Back to " + label}
+      onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+      style={styles.back}
+    >
+      <ChevronLeft size={20} color={C.muted} strokeWidth={1.8} />
+      <Body muted>{label}</Body>
+    </Pressable>
+  );
+}
+export function Page({
+  children,
+  scroll = true,
+}: {
+  children: React.ReactNode;
+  scroll?: boolean;
+}) {
+  return (
+    <SafeAreaView edges={["top", "left", "right"]} style={styles.page}>
+      <Status />
+      {scroll ? (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[styles.content, { flex: 1 }]}>{children}</View>
+      )}
+    </SafeAreaView>
+  );
+}
+export function Status() {
+  const mode = useApp((s) => s.mode),
+    online = useApp((s) => s.online),
+    ops = useApp((s) => s.ops),
+    error = useApp((s) => s.error);
+  const mine = ops.filter((o) => o.owner === actor()),
+    count = mine.length,
+    failed = mine.some((o) => o.error);
+  if (mode === "demo")
+    return (
+      <View style={styles.status}>
+        <Label color={C.amber}>LOCAL DEMO · NOT CONNECTED TO A SERVER</Label>
+      </View>
+    );
+  if (!online || count || error)
+    return (
+      <View style={styles.status}>
+        <WifiOff size={14} color={C.amber} />
+        <Text style={[styles.body, { fontSize: 11, color: C.amber }]}>
+          {error ||
+            (failed
+              ? "Action needs review in Settings"
+              : !online
+                ? "Offline, will sync"
+                : count +
+                  " change" +
+                  (count === 1 ? "" : "s") +
+                  " waiting to sync")}
+        </Text>
+      </View>
+    );
+  return null;
+}
+export function Sheet({
+  visible,
+  title,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const inset = useSafeAreaInsets();
+  const y = useRef(new Animated.Value(50)).current;
+  useEffect(() => {
+    if (visible) {
+      y.setValue(50);
+      Animated.spring(y, {
+        toValue: 0,
+        damping: 24,
+        stiffness: 240,
+        mass: 1,
+        useNativeDriver: Platform.OS !== "web",
+      }).start();
+    }
+  }, [visible, y]);
+  return (
+    <Modal
+      transparent
+      visible={visible}
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={styles.modal}
+      >
+        <Pressable
+          accessibilityLabel="Close sheet"
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+        <Animated.View
+          style={[
+            styles.sheet,
+            {
+              paddingBottom: Math.max(20, inset.bottom),
+              transform: [{ translateY: y }],
+            },
+          ]}
+        >
+          <View style={styles.handle} />
+          <View style={styles.row}>
+            <Text style={styles.sheetTitle}>{title}</Text>
+            <IconButton icon={X} label={"Close " + title} onPress={onClose} />
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: 16, paddingBottom: 8 }}
+          >
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+export function useNow() {
+  const offset = useApp((s) => s.offset);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const t = setInterval(tick, 250),
+      sub = AppState.addEventListener("change", tick);
+    return () => {
+      clearInterval(t);
+      sub.remove();
+    };
+  }, []);
+  return now + offset;
+}
+export function RollNumber({ value }: { value: number }) {
+  const y = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    y.setValue(8);
+    Animated.spring(y, {
+      toValue: 0,
+      damping: 20,
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
+  }, [value, y]);
+  return (
+    <Animated.Text
+      accessibilityLabel={String(value)}
+      style={{
+        fontFamily: F.display,
+        fontSize: 52,
+        color: C.text,
+        transform: [{ translateY: y }],
+      }}
+    >
+      {value}
+    </Animated.Text>
+  );
+}
+export const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.bg },
+  content: { padding: 20, paddingBottom: 28, gap: 20 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  title: { fontFamily: F.display, fontSize: 32, color: C.text, lineHeight: 38 },
+  label: {
+    fontFamily: F.bold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+  },
+  body: { fontFamily: F.body, fontSize: 13, lineHeight: 20, color: C.text },
+  card: {
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+    borderRadius: 24,
+    padding: 18,
+    gap: 14,
+  },
+  button: {
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 18,
+    backgroundColor: C.lime,
+    borderWidth: 1,
+    borderColor: C.lime,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonText: {
+    fontFamily: F.bold,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: "center",
+  },
+  secondary: { backgroundColor: C.surface, borderColor: C.border },
+  iconButton: {
+    minWidth: 48,
+    minHeight: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+  },
+  chip: {
+    minHeight: 48,
+    minWidth: 70,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipText: { fontFamily: F.bold, fontSize: 12, color: C.text },
+  input: {
+    minHeight: 52,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.surface,
+    padding: 13,
+    color: C.text,
+    fontFamily: F.body,
+    fontSize: 14,
+  },
+  back: {
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+    minHeight: 48,
+    alignSelf: "flex-start",
+  },
+  status: {
+    padding: 10,
+    backgroundColor: C.raised,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  modal: { flex: 1, justifyContent: "flex-end", backgroundColor: "#00000099" },
+  sheet: {
+    maxHeight: "88%",
+    backgroundColor: C.raised,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 20,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: C.border,
+    alignSelf: "center",
+  },
+  sheetTitle: { fontFamily: F.display, fontSize: 24, color: C.text, flex: 1 },
+  divider: { height: 1, backgroundColor: C.border },
+  empty: { padding: 24, gap: 12, alignItems: "center" },
+});

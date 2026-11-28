@@ -1,0 +1,477 @@
+import { useEffect, useState, useCallback } from "react";
+import { View, Text, Pressable, Platform } from "react-native";
+import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
+import * as Haptics from "expo-haptics";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import {
+  Page,
+  Back,
+  Label,
+  Title,
+  Body,
+  Button,
+  Card,
+  Chip,
+  Sheet,
+  Input,
+  styles,
+  useNow,
+} from "../../src/components/ui";
+import { Scoreboard, EventRow } from "../../src/components/match";
+import {
+  GoalEditor,
+  OtherEventEditor,
+} from "../../src/components/event-editor";
+import {
+  useData,
+  useApp,
+  dataNow,
+  dispatch,
+  newId,
+  canEdit,
+} from "../../src/state/store";
+import {
+  clock,
+  clockAction,
+  eligible,
+  playerName,
+  teamFor,
+  score,
+} from "../../src/domain/football";
+import { attempt, confirm } from "../../src/lib/actions";
+import { C, F } from "../../src/lib/theme";
+export default function LiveScorer() {
+  const { id } = useLocalSearchParams<{ id: string }>(),
+    d = useData(),
+    m = d.matches.find((x) => x.id === id);
+  useApp((s) => s.role);
+  useApp((s) => s.demoScorer);
+  const now = useNow(),
+    [goal, setGoal] = useState<string | null>(null),
+    [other, setOther] = useState<"yellow" | "red" | "sub" | null>(null),
+    [potm, setPotm] = useState(false),
+    [override, setOverride] = useState(false),
+    [home, setHome] = useState(""),
+    [away, setAway] = useState(""),
+    [toast, setToast] = useState<string | null>(null);
+  const edit = canEdit();
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== "web")
+        void activateKeepAwakeAsync("scorer").catch(() => {});
+      return () => {
+        if (Platform.OS !== "web") void deactivateKeepAwake("scorer");
+      };
+    }, []),
+  );
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 8000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  if (!m)
+    return (
+      <Page>
+        <Back />
+        <Title>Match not found</Title>
+        <Body muted>Reconnect or choose a match from the match list.</Body>
+      </Page>
+    );
+  const t = clock(m, now),
+    events = d.events
+      .filter((e) => e.match_id === id && !e.deleted_at)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    s = score(m, d.events);
+  const changeClock = (a: Parameters<typeof clockAction>[1]) =>
+    attempt(() =>
+      dispatch("match.patch", { id: m.id, ...clockAction(m, a, now) }),
+    );
+  const addGoal = (team: string) =>
+    attempt(async () => {
+      if (s.manual)
+        throw Error("Clear the manual score override before logging goals.");
+      const eventId = newId();
+      await dispatch("event.add", {
+        id: eventId,
+        match_id: m.id,
+        team_id: team,
+        type: "goal",
+        minute: t.minute,
+        period: m.half,
+      });
+      setGoal(eventId);
+      setToast(eventId);
+      if (Platform.OS !== "web")
+        void Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success,
+        );
+    });
+  const undo = (eventId: string) =>
+    attempt(async () => {
+      await dispatch("event.delete", { id: eventId, match_id: m.id });
+      setToast(null);
+      if (Platform.OS !== "web")
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    });
+  return (
+    <Page>
+      <View style={styles.row}>
+        <Back />
+        <Label color={edit ? C.lime : C.muted}>
+          {edit ? "SCORER" : "LIVE VIEW"}
+        </Label>
+      </View>
+      <Scoreboard data={d} match={m} large />
+      {m.status === "finished" && (
+        <Button onPress={() => router.push(`/report/${m.id}`)}>
+          Match report & share
+        </Button>
+      )}
+      {edit && (
+        <>
+          {m.status === "scheduled" ? (
+            <>
+              <Button onPress={() => changeClock("start")}>
+                Kick off · start clock
+              </Button>
+              <Button secondary onPress={() => router.push(`/lineup/${m.id}`)}>
+                Set lineups or skip
+              </Button>
+            </>
+          ) : m.status === "live" ? (
+            <>
+              {m.timer_state === "halftime" ? (
+                <Button onPress={() => changeClock("second")}>
+                  Start second half
+                </Button>
+              ) : (
+                <View style={styles.row}>
+                  <Button
+                    secondary
+                    style={{ flex: 1, borderColor: C.amber }}
+                    onPress={() =>
+                      changeClock(
+                        m.timer_state === "running" ? "pause" : "resume",
+                      )
+                    }
+                  >
+                    {m.timer_state === "running"
+                      ? "Pause clock"
+                      : "Resume clock"}
+                  </Button>
+                  <Button secondary onPress={() => changeClock("add")}>
+                    +1 min
+                  </Button>
+                </View>
+              )}
+              {t.timeUp && m.timer_state !== "halftime" && (
+                <Card accent>
+                  <Body>
+                    {t.addedTimeRemaining > 0
+                      ? "Added time is being played."
+                      : "Clock and added time finished."}
+                  </Body>
+                  <Body muted>
+                    Keep logging until the referee blows the whistle.
+                  </Body>
+                </Card>
+              )}
+              {m.format === "two_halves" &&
+                m.half === 1 &&
+                m.timer_state !== "halftime" && (
+                  <Button secondary onPress={() => changeClock("half")}>
+                    End first half
+                  </Button>
+                )}
+            </>
+          ) : null}
+          {m.status !== "scheduled" && (
+            <>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                {[m.home_team_id, m.away_team_id].map((team, i) => (
+                  <Pressable
+                    key={team}
+                    accessibilityRole="button"
+                    accessibilityLabel={"Goal for " + teamFor(d, team)?.name}
+                    onPress={() => addGoal(team)}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      minHeight: 82,
+                      borderRadius: 22,
+                      borderWidth: 1,
+                      borderColor: C.lime,
+                      backgroundColor: i ? C.bg : C.lime,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 10,
+                      opacity: pressed ? 0.7 : 1,
+                      gap: 4,
+                    })}
+                  >
+                    <Text
+                      style={{
+                        fontFamily: F.bold,
+                        fontSize: 19,
+                        color: i ? C.lime : C.bg,
+                      }}
+                    >
+                      + Goal
+                    </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={{
+                        fontFamily: F.body,
+                        fontSize: 11,
+                        color: i ? C.lime : C.bg,
+                        textAlign: "center",
+                      }}
+                    >
+                      {teamFor(d, team)?.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Button
+                  secondary
+                  style={{ flex: 1, paddingHorizontal: 5 }}
+                  disabled={!events.some((e) => e.type === "goal")}
+                  onPress={() =>
+                    setGoal(events.find((e) => e.type === "goal")!.id)
+                  }
+                >
+                  Add assist
+                </Button>
+                <Button
+                  secondary
+                  style={{ flex: 1 }}
+                  onPress={() => setOther("yellow")}
+                >
+                  Card
+                </Button>
+                <Button
+                  secondary
+                  style={{ flex: 1 }}
+                  onPress={() => setOther("sub")}
+                >
+                  Sub
+                </Button>
+              </View>
+            </>
+          )}
+          {toast && events.some((e) => e.id === toast) && (
+            <Card accent>
+              <View style={styles.row}>
+                <Body>Goal saved on phone</Body>
+                <Button secondary onPress={() => undo(toast)}>
+                  Undo
+                </Button>
+              </View>
+            </Card>
+          )}
+          <View style={styles.row}>
+            <Button
+              secondary
+              disabled={!events.length}
+              onPress={() =>
+                events[0] &&
+                confirm(
+                  "Undo last event?",
+                  "The event will be removed from the score and statistics.",
+                  async () => undo(events[0].id),
+                )
+              }
+            >
+              Undo last event
+            </Button>
+            <Button
+              secondary
+              onPress={() => {
+                setHome(String(s.home));
+                setAway(String(s.away));
+                setOverride(true);
+              }}
+            >
+              Edit score
+            </Button>
+          </View>
+        </>
+      )}
+      <View>
+        <Label>Timeline · {events.length} events</Label>
+        {events.map((e) => (
+          <EventRow
+            key={e.id}
+            data={d}
+            event={e}
+            onPress={
+              edit
+                ? () =>
+                    e.type === "goal"
+                      ? setGoal(e.id)
+                      : confirm(
+                          "Remove " + e.type + "?",
+                          "Undo the latest substitution first when correcting substitutions.",
+                          async () => {
+                            await dispatch("event.delete", {
+                              id: e.id,
+                              match_id: m.id,
+                            });
+                          },
+                        )
+                : undefined
+            }
+          />
+        ))}
+        {!events.length && <Body muted>No events yet.</Body>}
+      </View>
+      <Button secondary onPress={() => router.push(`/lineup/${m.id}`)}>
+        Both lineups · list or pitch
+      </Button>
+      {edit && m.status === "live" && (
+        <Button
+          onPress={() =>
+            confirm(
+              "Referee whistle: end match?",
+              "Confirm full time, then choose Player of the Match.",
+              async () => {
+                await dispatch("match.patch", {
+                  id: m.id,
+                  ...clockAction(m, "end", now),
+                });
+                setPotm(true);
+              },
+            )
+          }
+        >
+          Referee whistle · end match
+        </Button>
+      )}
+      {edit && m.status === "finished" && (
+        <Button secondary onPress={() => setPotm(true)}>
+          Pick Player of the Match
+        </Button>
+      )}
+      {edit && d.audit.some((a) => a.match_id === id) && (
+        <Card>
+          <Label>Recent corrections · server audit</Label>
+          {d.audit
+            .filter((a) => a.match_id === id)
+            .slice(0, 5)
+            .map((a) => (
+              <Body key={a.id} muted>
+                {a.action} · {new Date(a.created_at).toLocaleTimeString()}
+              </Body>
+            ))}
+        </Card>
+      )}
+      {edit && (
+        <>
+          <GoalEditor id={goal} match={m} onClose={() => setGoal(null)} />
+          {other && (
+            <OtherEventEditor
+              key={other}
+              match={m}
+              type={other}
+              minute={t.minute}
+              onClose={() => setOther(null)}
+            />
+          )}
+          <Sheet
+            title="Player of the Match"
+            visible={potm}
+            onClose={() => setPotm(false)}
+          >
+            <Body muted>Choose one player. This can be corrected later.</Body>
+            <View style={styles.wrap}>
+              {eligible(d, m).map((p) => (
+                <Chip
+                  key={p.id}
+                  amber
+                  selected={d.potm.some(
+                    (v) => v.match_id === id && v.player_id === p.id,
+                  )}
+                  onPress={() =>
+                    attempt(async () => {
+                      await dispatch("potm.save", {
+                        id: newId(),
+                        match_id: m.id,
+                        player_id: p.id,
+                      });
+                      setPotm(false);
+                      router.push(`/report/${m.id}`);
+                    })
+                  }
+                >
+                  {p.name}
+                </Chip>
+              ))}
+            </View>
+            <Button
+              secondary
+              onPress={() => {
+                setPotm(false);
+                router.push(`/report/${m.id}`);
+              }}
+            >
+              Choose later · view report
+            </Button>
+          </Sheet>
+          <Sheet
+            title="Correct the score"
+            visible={override}
+            onClose={() => setOverride(false)}
+          >
+            <Body muted>
+              A manual score is labelled and excluded from player goal and
+              assist totals. Clear it to use the event timeline again.
+            </Body>
+            <Input
+              label="Home score"
+              value={home}
+              onChangeText={setHome}
+              keyboardType="numeric"
+            />
+            <Input
+              label="Away score"
+              value={away}
+              onChangeText={setAway}
+              keyboardType="numeric"
+            />
+            <Button
+              onPress={() =>
+                attempt(async () => {
+                  if (!/^\d{1,2}$/.test(home) || !/^\d{1,2}$/.test(away))
+                    throw Error("Use scores from 0 to 99");
+                  await dispatch("match.patch", {
+                    id: m.id,
+                    score_override_home: +home,
+                    score_override_away: +away,
+                  });
+                  setOverride(false);
+                })
+              }
+            >
+              Set manual score
+            </Button>
+            <Button
+              secondary
+              onPress={() =>
+                attempt(async () => {
+                  await dispatch("match.patch", {
+                    id: m.id,
+                    score_override_home: null,
+                    score_override_away: null,
+                  });
+                  setOverride(false);
+                })
+              }
+            >
+              Clear override · use event totals
+            </Button>
+          </Sheet>
+        </>
+      )}
+    </Page>
+  );
+}
