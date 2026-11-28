@@ -58,4 +58,15 @@ try:
     assert auth("select count(*) from public.operation_receipts",user=other)=='2'
     q("set role anon;select * from public.operation_receipts",fail=True)
     print('PASS: public read-only viewers, tournament scoping, cross-team player rejection, scorer/admin separation and private receipts')
+    seed_id=json.loads((ROOT/'src/data/seed.json').read_text())['tournament']['id']
+    # A separate sample tournament: no existing test/real tournament is changed.
+    seed=(ROOT/'supabase/seed.sql').read_text()
+    q(f"set pitchside.seed_owner='{owner}';"+seed)
+    assert q(f"select count(*) from public.teams where tournament_id='{seed_id}'")=='6'
+    assert q(f"select count(*) from public.players p join public.teams t on t.id=p.team_id where t.tournament_id='{seed_id}'")=='48'
+    assert q(f"select count(distinct format) from public.match_report_v where tournament_id='{seed_id}' and status='finished' and jsonb_array_length(lineups)>0")=='2'
+    before=q(f"select sum(home_score+away_score) from public.matches_v where tournament_id='{seed_id}'")
+    q(f"set pitchside.seed_owner='{owner}';"+seed)
+    assert q(f"select sum(home_score+away_score) from public.matches_v where tournament_id='{seed_id}'")==before
+    print('PASS: repeatable six-team/48-player seed includes both match formats, lineups and generated finished reports')
 finally:run('postgres',f'drop database {db} with (force)')

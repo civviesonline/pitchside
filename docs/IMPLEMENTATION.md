@@ -3,8 +3,8 @@
 Scope: written core plus the identical attached add-on. Public registration, knockout generation and forfeits are deferred.
 Screenshots guide dark green surfaces, lime controls, large scores and bottom sheets. Native Expo, not a web imitation.
 
-- [ ] Schema, derived views, scoped RLS, idempotent RPC and database checks
-- [ ] Six teams / eight players per team / completed and upcoming match seed
+- [x] Schema, derived views, scoped RLS, idempotent RPC and database checks
+- [x] Six teams / eight players per team / completed and upcoming match seed
 - [ ] Expo foundation, magic-link auth and durable offline scorer queue
 - [ ] Matches feed, clock, lineup and realtime reconnect
 - [ ] Standings, scorers and assist views
