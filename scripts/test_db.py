@@ -1,0 +1,61 @@
+"""Runs only against the dedicated disposable local PostgreSQL cluster."""
+import json
+from pathlib import Path
+import subprocess
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = ['psql','-X','-qAt','-h','/tmp/pitchside-db-socket','-p','55435','-v','ON_ERROR_STOP=1']
+def run(db,sql=None,file=None,fail=False):
+    r=subprocess.run(BASE+['-d',db]+(['-f',str(file)] if file else ['-c',sql]),capture_output=True,text=True)
+    if fail: assert r.returncode != 0, 'Expected database rejection'
+    else: assert r.returncode == 0,r.stderr[-4000:]
+    return r.stdout.strip()
+assert run('postgres','show data_directory')=='/tmp/pitchside-pg','Refusing another cluster'
+run('postgres',"do $$begin if not exists(select from pg_roles where rolname='anon') then create role anon;end if;if not exists(select from pg_roles where rolname='authenticated') then create role authenticated;end if;end$$")
+db='pitchside_test_'+uuid.uuid4().hex[:12]
+run('postgres',f"create database {db} template template0 encoding 'UTF8'")
+try:
+    q=lambda s,**kw:run(db,s,**kw)
+    q("create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;")
+    for f in sorted((ROOT/'supabase/migrations').glob('*.sql')):run(db,file=f)
+    ids=[str(uuid.uuid4()) for _ in range(14)]
+    owner,other,scorer,t1,t2,a,b,c,p1,p2,p3,m,e1,e2=ids
+    q(f"insert into auth.users values('{owner}','owner@example.invalid'),('{other}','viewer@example.invalid'),('{scorer}','scorer@example.invalid')")
+    def auth(sql,user=owner,fail=False):return q(f"set role authenticated;set request.jwt.claim.sub='{user}';"+sql,fail=fail)
+    auth(f"select public.create_tournament('{t1}','Local test','2026')")
+    auth(f"select public.create_tournament('{t2}','Other tournament','2026')",other)
+    auth(f"select public.assign_scorer('{t1}','{scorer}','scorer')")
+    def op(kind,payload,t=t1,user=owner,oid=None,fail=False):
+        oid=oid or str(uuid.uuid4());body=json.dumps(payload).replace("'","''")
+        return auth(f"select public.apply_operation('{oid}','{t}','{kind}','{body}'::jsonb)",user,fail)
+    for id,name,t,user in [(a,'Home',t1,owner),(b,'Away',t1,owner),(c,'Foreign',t2,other)]:op('team.save',dict(id=id,name=name,short_code=name[:3]),t,user)
+    for id,team,position in [(p1,a,'FW'),(p2,b,'DF'),(p3,c,'GK')]:op('player.save',dict(id=id,team_id=team,name='Local player',position=position)) if team!=c else op('player.save',dict(id=id,team_id=team,name='Foreign player',position=position),t2,other)
+    op('match.save',dict(id=m,home_team_id=a,away_team_id=b,kickoff_at='2026-12-01T14:00:00Z'))
+    payload=dict(id=e1,match_id=m,team_id=a,type='goal',minute=10,player_id=p1)
+    oid=str(uuid.uuid4());op('event.add',payload,oid=oid,user=scorer)
+    assert json.loads(op('event.add',payload,oid=oid,user=scorer))['duplicate']
+    assert q(f"select count(*) from public.match_events where id='{e1}'")=='1'
+    op('event.add',{**payload,'minute':12},oid=oid,user=scorer,fail=True)
+    op('event.add',{**payload,'id':e2,'team_id':b,'player_id':p2,'is_own_goal':True})
+    op('match.patch',dict(id=m,status='finished',timer_state='ended',period=3))
+    assert q(f"select home_score||':'||away_score from public.matches_v where id='{m}'")=='2:0'
+    assert q(f"select points from public.standings_v where team_id='{a}'")=='3'
+    op('event.delete',dict(id=e1,match_id=m))
+    assert q(f"select home_score from public.matches_v where id='{m}'")=='1'
+    assert q(f"select goals from public.player_stats_v where id='{p1}'")=='0'
+    op('match.patch',dict(id=m,score_override_home=0,score_override_away=2))
+    assert q(f"select points from public.standings_v where team_id='{b}'")=='3'
+    assert int(q(f"select count(*) from public.match_audit_log where match_id='{m}'"))>=6
+    print('PASS: derived own-goal/deletion/override scores, corrected standings, audit and idempotent retry')
+    q(f"set role anon;select count(*) from public.matches_v")
+    q(f"set role anon;insert into public.match_events(id,match_id,team_id,type,minute)values(gen_random_uuid(),'{m}','{a}','goal',1)",fail=True)
+    auth(f"update public.matches set status='live' where id='{m}'",fail=True)
+    op('match.patch',dict(id=m,report_note='unauthorized'),user=other,fail=True)
+    op('team.save',dict(id=c,name='Attack',short_code='BAD'),fail=True)
+    op('event.add',dict(id=str(uuid.uuid4()),match_id=m,team_id=a,player_id=p3,type='goal',minute=1),fail=True)
+    auth(f"select public.assign_scorer('{t1}','{other}','scorer')",user=scorer,fail=True)
+    assert auth("select count(*) from public.operation_receipts",user=other)=='2'
+    q("set role anon;select * from public.operation_receipts",fail=True)
+    print('PASS: public read-only viewers, tournament scoping, cross-team player rejection, scorer/admin separation and private receipts')
+finally:run('postgres',f'drop database {db} with (force)')
