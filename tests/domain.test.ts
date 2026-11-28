@@ -230,3 +230,82 @@ test("failed durable storage never shows an action; concurrent enqueues are not 
   ]);
   assert.equal(state.ops.length, 2);
 });
+
+test("equal points use goal difference, then goals scored", () => {
+  const d = data(),
+    [a, b, c, e, f, g] = d.teams,
+    template = d.matches[0];
+  d.matches = [
+    [a, b, 4, 3],
+    [c, e, 2, 1],
+    [f, g, 2, 0],
+  ].map((row, i) => ({
+    ...template,
+    id: String(i),
+    home_team_id: (row[0] as typeof a).id,
+    away_team_id: (row[1] as typeof a).id,
+    status: "finished",
+    score_override_home: row[2] as number,
+    score_override_away: row[3] as number,
+  }));
+  assert.deepEqual(
+    standings(d)
+      .slice(0, 3)
+      .map((t) => t.id),
+    [f.id, a.id, c.id],
+  );
+});
+test("wrong acknowledgement cannot remove a pending operation; stale snapshot cannot replace base", async () => {
+  let state = { base: data(), ops: [] as Operation[] };
+  const original = state.base;
+  const q = new DurableQueue({
+    read: () => state,
+    write: async (next) => {
+      state = next;
+    },
+    owner: () => "a",
+    canSync: () => true,
+    send: async () => ({ id: "wrong-id" }),
+  });
+  await q.enqueue(operation("event.delete", { id: "goal" }));
+  await q.flush();
+  assert.equal(state.ops.length, 1);
+  assert.match(state.ops[0].error!, /did not confirm/);
+  assert.equal(
+    await q.replaceBase({ ...data(), teams: [] }, () => false),
+    false,
+  );
+  assert.equal(state.base, original);
+});
+test("an unused goalkeeper substitute receives no clean-sheet points", () => {
+  const d = data(),
+    m = d.matches[0],
+    team = m.home_team_id,
+    p = d.players.find((p) => p.team_id === team && p.position === "GK")!;
+  d.matches = [
+    {
+      ...m,
+      status: "finished",
+      score_override_home: 2,
+      score_override_away: 0,
+    },
+  ];
+  d.lineups = [
+    {
+      match_id: m.id,
+      team_id: team,
+      player_id: p.id,
+      role: "sub",
+      slot: null,
+      shirt_number: 1,
+      formation: "4-3-3",
+      played: false,
+      is_captain: false,
+    },
+  ];
+  assert.equal(playerStats(d).find((x) => x.id === p.id)?.cleanSheets, 0);
+  assert.equal(
+    suggestTeam(d).some((x) => x.player_id === p.id),
+    false,
+  );
+});

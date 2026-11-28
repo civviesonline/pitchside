@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import * as Crypto from "expo-crypto";
@@ -113,7 +114,7 @@ export async function hydrate() {
         "Could not restore local data. Existing stored actions have not been marked synced.",
     });
   } finally {
-    useApp.setState({ ready: true });
+    useApp.setState((s) => ({ ready: true, revision: s.revision + 1 }));
   }
 }
 export function dataNow() {
@@ -121,10 +122,10 @@ export function dataNow() {
   return project(s.base, s.ops, actor());
 }
 export function useData() {
-  useApp((s) => s.revision);
-  useApp((s) => s.userId);
-  useApp((s) => s.mode);
-  return dataNow();
+  const revision = useApp((s) => s.revision),
+    user = useApp((s) => s.userId),
+    mode = useApp((s) => s.mode);
+  return useMemo(() => dataNow(), [revision, user, mode]);
 }
 export async function dispatch(kind: Kind, payload: Record<string, unknown>) {
   if (!canEdit()) throw Error("Scorer sign-in required");

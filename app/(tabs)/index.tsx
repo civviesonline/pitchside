@@ -1,6 +1,8 @@
 import { View, Text } from "react-native";
 import { router } from "expo-router";
-import { Settings, Users, Plus } from "lucide-react-native";
+import Settings from "lucide-react-native/icons/settings";
+import Users from "lucide-react-native/icons/users";
+import Plus from "lucide-react-native/icons/plus";
 import {
   Page,
   Title,

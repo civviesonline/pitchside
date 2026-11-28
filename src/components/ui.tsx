@@ -16,7 +16,9 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { X, ChevronLeft, WifiOff } from "lucide-react-native";
+import X from "lucide-react-native/icons/x";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import WifiOff from "lucide-react-native/icons/wifi-off";
 import { router } from "expo-router";
 import { C, F } from "../lib/theme";
 import { useApp, actor } from "../state/store";

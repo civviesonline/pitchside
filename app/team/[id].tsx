@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { View, Pressable } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { ArrowUp, ArrowDown } from "lucide-react-native";
+import ArrowUp from "lucide-react-native/icons/arrow-up";
+import ArrowDown from "lucide-react-native/icons/arrow-down";
 import {
   Page,
   Back,

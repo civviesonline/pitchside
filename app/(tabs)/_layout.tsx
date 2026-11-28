@@ -1,5 +1,7 @@
 import { Tabs } from "expo-router";
-import { CircleDot, Table2, Trophy } from "lucide-react-native";
+import CircleDot from "lucide-react-native/icons/circle-dot";
+import Table2 from "lucide-react-native/icons/table-2";
+import Trophy from "lucide-react-native/icons/trophy";
 import { C, F } from "../../src/lib/theme";
 export default function TabLayout() {
   return (

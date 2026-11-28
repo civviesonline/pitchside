@@ -50,7 +50,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "test:db": "python3 scripts/test_db.py",
-    "export:web": "expo export --platform web",
+    "export:web": "expo export --platform web --max-workers 2",
     "test:browser": "playwright test",
     "format:check": "prettier --check app src tests playwright.config.ts"
   },

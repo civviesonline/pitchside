@@ -240,11 +240,15 @@ export default function Awards() {
           {points
             .filter(
               (p) =>
-                p.position === (pick === null ? null : slots[pick]?.position) &&
-                (!slots.some((s) => s.player_id === p.id) ||
-                  p.id === (pick === null ? "" : slots[pick]?.player_id)),
+                !slots.some((s) => s.player_id === p.id) ||
+                p.id === (pick === null ? "" : slots[pick]?.player_id),
             )
-            .sort((a, b) => b.points - a.points)
+            .sort(
+              (a, b) =>
+                Number(b.position === slots[pick ?? 0]?.position) -
+                  Number(a.position === slots[pick ?? 0]?.position) ||
+                b.points - a.points,
+            )
             .map((p) => (
               <Chip
                 key={p.id}
@@ -263,7 +267,8 @@ export default function Awards() {
             ))}
         </View>
         <Body muted>
-          Add player positions in the squad screen if a slot has no candidates.
+          Players for this position appear first. You can choose any available
+          player.
         </Body>
       </Sheet>
     </Page>

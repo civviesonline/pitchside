@@ -5,12 +5,12 @@ Screenshots guide dark green surfaces, lime controls, large scores and bottom sh
 
 - [x] Schema, derived views, scoped RLS, idempotent RPC and database checks
 - [x] Six teams / eight players per team / completed and upcoming match seed
-- [ ] Expo foundation, magic-link auth and durable offline scorer queue
-- [ ] Matches feed, clock, lineup and realtime reconnect
-- [ ] Standings, scorers and assist views
-- [ ] Player of the Match and editable weekly/tournament formations
-- [ ] Corrections/audit, reports, sharing/PDF, haptics and keep awake
-- [ ] Type checks, domain/queue tests, native/web export and visual QA
+- [x] Expo foundation, magic-link auth and durable offline scorer queue
+- [x] Matches feed, clock, lineup and realtime reconnect
+- [x] Standings, scorers and assist views
+- [x] Player of the Match and editable weekly/tournament formations
+- [x] Corrections/audit, reports, sharing/PDF, haptics and keep awake
+- [x] Type checks, domain/queue tests, native/web export and visual QA
 - [ ] Dedicated Supabase connection and physical iPhone/Android acceptance
 
 Data design: public event data, private tournament memberships and queue receipts. The tournament creator is admin; only an admin assigns scorers. Views derive scores; the matches table stores only explicit optional overrides. An RPC applies one operation atomically with a client UUID receipt and match audit. Tombstones make undo/deletion visible over Realtime. Queues are partitioned by signed-in user and local demo never syncs to production.

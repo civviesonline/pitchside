@@ -1,10 +1,8 @@
 import { View, Text, Pressable, StyleSheet } from "react-native";
 import { router } from "expo-router";
-import {
-  CircleDot,
-  ArrowLeftRight,
-  RectangleVertical,
-} from "lucide-react-native";
+import CircleDot from "lucide-react-native/icons/circle-dot";
+import ArrowLeftRight from "lucide-react-native/icons/arrow-left-right";
+import RectangleVertical from "lucide-react-native/icons/rectangle-vertical";
 import { Body, Card, Crest, Label, RollNumber, styles, useNow } from "./ui";
 import { clock, playerName, score, teamFor } from "../domain/football";
 import type { Match, MatchEvent, Snapshot } from "../domain/types";

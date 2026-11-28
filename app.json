@@ -12,7 +12,8 @@
       "output": "single"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.civviesonline.pitchside"
     },
     "android": {
       "package": "com.civviesonline.pitchside"

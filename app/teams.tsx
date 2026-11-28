@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { View, Pressable } from "react-native";
 import { router } from "expo-router";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import {
   Page,
   Back,

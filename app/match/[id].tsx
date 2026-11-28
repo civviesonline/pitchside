@@ -1,3 +1,4 @@
+import { LastChanges } from "../../src/components/audit";
 import { useEffect, useState, useCallback } from "react";
 import { View, Text, Pressable, Platform } from "react-native";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
@@ -426,6 +427,7 @@ export default function LiveScorer() {
               A manual score is labelled and excluded from player goal and
               assist totals. Clear it to use the event timeline again.
             </Body>
+            <LastChanges data={d} matchId={m.id} />
             <Input
               label="Home score"
               value={home}

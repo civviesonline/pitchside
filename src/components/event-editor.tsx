@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { LastChanges } from "./audit";
+import { useState, useEffect } from "react";
 import { View, Text } from "react-native";
 import { Sheet, Label, Chip, Input, Button, Body, styles } from "./ui";
 import { useData, dispatch, dataNow } from "../state/store";
@@ -18,6 +19,7 @@ export function GoalEditor({
   const d = useData(),
     e = d.events.find((e) => e.id === id),
     [minute, setMinute] = useState("");
+  useEffect(() => setMinute(""), [id]);
   if (!e) return null;
   const patch = (p: Partial<MatchEvent>) =>
     attempt(() =>
@@ -177,6 +179,7 @@ export function GoalEditor({
           {teamFor(d, match.away_team_id)?.short_code}
         </Chip>
       </View>
+      <LastChanges data={d} matchId={match.id} />
       <Button onPress={onClose}>Done</Button>
       <Button
         secondary
