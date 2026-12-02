@@ -7,6 +7,7 @@ Mobile-first, installable PWA for Android Chrome and iPhone Safari/Home Screen. 
 ## Passed checks
 
 - Strict TypeScript check and production PWA build.
+- Three public-configuration tests: demo versus partial setup, refusal of privileged keys without logging values, and rejection of dashboard/database URLs. Build, formatting, all 16 unit tests, five production PWA tests and isolated database checks passed again after adding this guard.
 - **13 domain/queue/persistence tests**: scoring/own goals/deletion/manual overrides, standings/tiebreaks, awards, countdown across pause/resume/half-time/background, substitution undo, storage failure/lost or mismatched acknowledgements, stale snapshots, cross-tab queue merging and update refusal while cloud actions remain durable.
 - **Five production PWA browser tests**: manifest and icons; controlled offline cold reload; three-tap attribution and retained score after reload; offline 1080 × 1350 PNG and downloadable PDF generation; two tabs preserving both offline actions; API/auth-URL cache exclusions; iPhone installation guidance; real waiting-worker activation retaining the durable queue.
 - **Three regression browser tests** against the production PWA: viewer/scorer controls, goal/undo/reload, full-time/POTM/report, table/awards and 320px squad/formation layouts. No captured page errors in the main scoring/export flows.
@@ -22,6 +23,8 @@ Browser artifacts are in ignored `artifacts/`: PWA install guidance, offline rep
 Automated iPhone viewport/user-agent checks do **not** equal a physical iPhone or Safari-engine acceptance test. WebKit 27.2 was downloaded, but this host lacks libicu74, libxml2 and libjpeg-turbo8 required to launch it; no system packages were installed. Check Safari/Home Screen installation, keyboard, system sharing and wake-lock behaviour on an actual iPhone, plus Android Home Screen installation.
 
 The dedicated Supabase project/credentials are still missing. Live email delivery, authenticated cloud replay, two-device Realtime, clock drift and venue-data timings remain unverified. No cloud migrations or real-match mutations were simulated as successful. Offline startup requires a prior complete online visit; browsers can evict or clear stored data, and background sync after OS termination is not promised.
+
+Configuration follow-up: the public app displayed LOCAL DEMO and Vercel's Pitchside project returned an empty environment-variable list. The user reports having connected Supabase; its public Project URL and publishable key still need to reach the build environment before cloud acceptance can proceed. Follow [phone acceptance](PHONE-ACCEPTANCE.md) once the configured build is live.
 
 ## Reproduce
 

@@ -11,6 +11,7 @@ Screenshots guide dark green surfaces, lime controls, large scores and bottom sh
 - [x] Player of the Match and editable weekly/tournament formations
 - [x] Corrections/audit, reports, sharing/PDF, haptics and keep awake
 - [x] Type checks, domain/queue tests, PWA production build and visual QA
+- [x] Build-time public credential validation and precise phone acceptance instructions
 - [ ] Dedicated Supabase connection and physical iPhone/Android acceptance
 
 Data design: public event data, private tournament memberships and queue receipts. The tournament creator is admin; only an admin assigns scorers. Views derive scores; the matches table stores only explicit optional overrides. An RPC applies one operation atomically with a client UUID receipt and match audit. Tombstones make undo/deletion visible over Realtime. IndexedDB transaction intents preserve changes from multiple tabs. Service workers cache only public build assets and wait for explicit updates after cloud queues drain. Queues are partitioned by signed-in user and local demo never syncs to production.

@@ -6,6 +6,8 @@ Expo Router + React Native Web + TypeScript provide the existing dark green/lime
 
 ## Install on a phone
 
+Live app: **https://pitchside-five-weld.vercel.app/**. Sign-in and installation help: **https://pitchside-five-weld.vercel.app/settings**.
+
 Use the published **HTTPS** link. One complete online visit is required to download the offline app shell.
 
 - **Android / Chrome:** open the browser menu → Install app (or Add to Home screen) → Install. The Install Pitchside button in Settings opens the browser prompt when available.
@@ -75,6 +77,10 @@ Two scorers independently logging the same real goal create two different UUIDs/
 ## Hosting on Vercel
 
 This repo's [vercel.json](vercel.json) sets `npm run build`, `dist`, SPA rewrites for match/team/report/auth links, manifest MIME type and non-stale service-worker headers. The existing Vercel **pitchside** project connects to `civviesonline/pitchside` on `main`; it is separate from Splash House. Set the two `EXPO_PUBLIC_` values in that project's build environment when the dedicated database is ready, then redeploy. Production uses HTTPS.
+
+`npm run check:config` loads Expo's environment files and checks the public configuration without printing values. The build runs this automatically: missing both values produces a clearly labelled demo, a partial/invalid configuration fails, and secret/service-role keys are rejected. Passing this check means the public values are present; it does not verify the live schema, permissions or email delivery.
+
+For the remaining real-device checks, follow [the phone acceptance steps](docs/PHONE-ACCEPTANCE.md).
 
 ## Checks
 
