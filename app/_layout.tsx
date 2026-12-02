@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { PwaManager, PwaNotice } from "../src/components/pwa";
+import { LaunchIntro } from "../src/components/launch-intro";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts } from "expo-font";
 import { BricolageGrotesque_700Bold } from "@expo-google-fonts/bricolage-grotesque/700Bold";
@@ -25,6 +26,7 @@ export default function Root() {
             animation: "slide_from_right",
           }}
         />
+        <LaunchIntro />
       </Providers>
     </SafeAreaProvider>
   );

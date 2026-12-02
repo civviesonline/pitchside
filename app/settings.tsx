@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { router } from "expo-router";
 import { shareText } from "../src/lib/browser";
 import { PwaCard } from "../src/components/pwa";
+import { replayIntro } from "../src/components/launch-intro";
 import {
   Page,
   Back,
@@ -70,6 +71,9 @@ export default function Settings() {
       <Back />
       <Title>Touchline settings</Title>
       <PwaCard />
+      <Button secondary onPress={replayIntro}>
+        Replay intro
+      </Button>
       {s.mode === "demo" ? (
         <Card>
           <Label>Local test data</Label>

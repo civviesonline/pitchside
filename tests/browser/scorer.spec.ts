@@ -1,11 +1,18 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+
+async function openMatchday(page: Page) {
+  await page.goto("/");
+  await expect(page.locator("#pitchside-launch")).toHaveCount(0);
+  const skip = page.getByRole("button", { name: "Skip intro", exact: true });
+  if (await skip.isVisible()) await skip.click();
+}
 test("viewer → scorer → goal/scorer/assist → undo → report at mobile width", async ({
   page,
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto("/");
+  await openMatchday(page);
   await expect(page.getByText("Matchday", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Open live scorer" }),
@@ -47,7 +54,7 @@ test("viewer → scorer → goal/scorer/assist → undo → report at mobile wid
   await page.reload();
   await expect(page.getByRole("button", { name: /^Goal for / })).toHaveCount(0);
   // Reload retains durable changes but demo scorer permission deliberately resets.
-  await page.goto("/");
+  await openMatchday(page);
   await page.getByRole("tab", { name: "Table" }).click();
   await expect(
     page.getByText("Golden boot race", { exact: false }),
@@ -72,7 +79,7 @@ test("three-tap goal attribution, saved queue, full-time report and PNG export",
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto("/");
+  await openMatchday(page);
   await page
     .getByRole("button", { name: "Settings and scorer sign in" })
     .click();
@@ -146,7 +153,7 @@ test("squad, lineup and awards controls stay inside a narrow phone", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto("/");
+  await openMatchday(page);
   await page.getByRole("button", { name: "Teams and squads" }).click();
   await page.getByRole("button", { name: /Northside FC/ }).click();
   await page.screenshot({ path: "artifacts/squad-320.png", fullPage: true });
@@ -155,7 +162,7 @@ test("squad, lineup and awards controls stay inside a narrow phone", async ({
       () => document.documentElement.scrollWidth <= innerWidth + 1,
     ),
   ).toBe(true);
-  await page.goto("/");
+  await openMatchday(page);
   await page.getByRole("tab", { name: "Awards" }).click();
   await page
     .getByRole("button", { name: "Tournament team", exact: true })

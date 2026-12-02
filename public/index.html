@@ -63,6 +63,30 @@
         outline: 2px solid #c8f25a;
         outline-offset: 3px;
       }
+      #pitchside-launch {
+        position: fixed;
+        z-index: 1000;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 14px;
+        color: #f2f5ee;
+        background: radial-gradient(ellipse at center, #233821, #0b1210 64%);
+        font:
+          750 2.4rem/1 system-ui,
+          sans-serif;
+      }
+      #pitchside-launch img {
+        border-radius: 24px;
+        border: 1px solid #385031;
+      }
+      #pitchside-launch small {
+        color: #9fb0a6;
+        font:
+          500 0.9rem/1.5 system-ui,
+          sans-serif;
+      }
       @media print {
         body {
           overflow: visible;
@@ -72,12 +96,23 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="/welcome.css" />
   </head>
   <body>
-    <noscript
-      >Enable JavaScript to open Pitchside. Scores saved on this phone remain
-      here until you reconnect and sync.</noscript
-    >
+    <noscript>
+      <style>
+        #pitchside-launch {
+          display: none;
+        }
+      </style>
+      Enable JavaScript to open Pitchside. Scores saved on this phone remain
+      here until you reconnect and sync.
+    </noscript>
+    <div id="pitchside-launch" role="status" aria-label="Loading Pitchside">
+      <img src="/icons/icon-192.png" alt="" width="86" height="86" />
+      <span>Pitchside</span>
+      <small>Loading Pitchside…</small>
+    </div>
     <div id="root"></div>
   </body>
 </html>

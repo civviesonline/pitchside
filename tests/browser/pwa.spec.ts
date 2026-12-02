@@ -14,6 +14,9 @@ async function ready(page: Page) {
         ),
       );
   });
+  await expect(page.locator("#pitchside-launch")).toHaveCount(0);
+  const skip = page.getByRole("button", { name: "Skip intro", exact: true });
+  if (await skip.isVisible()) await skip.click();
   await expect(page.getByText("Matchday", { exact: true })).toBeVisible();
 }
 async function scorer(page: Page) {
@@ -40,6 +43,105 @@ async function saved(page: Page) {
       }),
   );
 }
+test("splash hands off to four swipeable slides and returning users go straight to matchday", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 568 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await context.route("**/_expo/static/js/web/entry-*.js", async (route) => {
+      await waiting;
+      await route.continue();
+    });
+    const phone = await context.newPage();
+    await phone.goto("/", { waitUntil: "commit" });
+    await expect(
+      phone.getByRole("status", { name: "Loading Pitchside", exact: true }),
+    ).toBeVisible();
+    release();
+    const tour = phone.getByRole("dialog", { name: "Pitchside introduction" });
+    await expect(
+      tour.getByRole("heading", { name: "Your matchday, in one place" }),
+    ).toBeVisible();
+    await expect(
+      tour.getByRole("button", { name: /^Slide \d of 4$/ }),
+    ).toHaveCount(4);
+    await phone.screenshot({ path: "artifacts/pitchside-intro-320.png" });
+    const box = (await tour.locator(".pitchside-intro-art").boundingBox())!;
+    const swipe = await context.newCDPSession(phone);
+    const y = box.y + box.height / 2;
+    await swipe.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + box.width * 0.75, y }],
+    });
+    await swipe.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: box.x + box.width * 0.25, y }],
+    });
+    await swipe.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expect(
+      tour.getByRole("heading", { name: "Score straight from the touchline" }),
+    ).toBeVisible();
+    await tour.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      tour.getByRole("heading", { name: "Get your squad together" }),
+    ).toBeVisible();
+    await tour.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(
+      tour.getByRole("button", { name: "Slide 2 of 4" }),
+    ).toHaveAttribute("aria-current", "step");
+    await tour.getByRole("button", { name: "Slide 4 of 4" }).click();
+    await expect(
+      tour.getByRole("heading", { name: "Relive the match" }),
+    ).toBeVisible();
+    const done = tour.getByRole("button", { name: "Done", exact: true });
+    const button = (await done.boundingBox())!;
+    expect(Math.round(button.y + button.height)).toBeLessThanOrEqual(568);
+    await done.click();
+    await expect(tour).toHaveCount(0);
+    await phone.reload();
+    await expect(phone.locator("#pitchside-launch")).toHaveCount(0);
+    await expect(tour).toHaveCount(0);
+    await phone
+      .getByRole("button", { name: "Settings and scorer sign in" })
+      .click();
+    await phone
+      .getByRole("button", { name: "Replay intro", exact: true })
+      .click();
+    await expect(
+      tour.getByRole("heading", { name: "Your matchday, in one place" }),
+    ).toBeVisible();
+    await tour.getByRole("button", { name: "Skip intro", exact: true }).click();
+    await expect(
+      phone.getByText("Touchline settings", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    release();
+    await context.close();
+  }
+});
+
+test("a first-visit match link bypasses onboarding", async ({ page }) => {
+  const match = seed.matches.find((entry) => entry.status === "live")!;
+  await page.goto(`/match/${match.id}`);
+  await expect(page.getByText("LIVE VIEW", { exact: true })).toBeVisible();
+  await expect(page.locator("#pitchside-launch")).toHaveCount(0);
+  await expect(
+    page.getByRole("dialog", { name: "Pitchside introduction" }),
+  ).toHaveCount(0);
+});
 test("registers 15 squad names offline in one queued action and preserves the team slogan", async ({
   page,
   context,

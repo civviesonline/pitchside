@@ -13,6 +13,7 @@ Use the published **HTTPS** link. One complete online visit is required to downl
 - **Android / Chrome:** open the browser menu → Install app (or Add to Home screen) → Install. The Install Pitchside button in Settings opens the browser prompt when available.
 - **iPhone / Safari:** Share → Add to Home Screen → keep Open as Web App enabled if shown → Add. Open Pitchside from its new icon.
 - Settings shows **Offline ready** after the app shell is cached. After that, it can reopen from the icon or a saved match link without data. Initial installation, sign-in and access changes require connectivity.
+- Pitchside shows a short launch screen while loading. Home visits offer a four-slide intro once per browser. Skip it at any time or replay it in Settings. Shared match, captain and sign-in links open directly.
 
 The installed app uses a standalone viewport, safe areas, 48px+ controls, a viewport that follows the mobile keyboard, and 72px+ goal buttons. Optional vibration and screen wake lock use browser capabilities; iOS/OS power policy may decline them without affecting scoring.
 

@@ -1,0 +1,229 @@
+.pitchside-intro {
+  position: fixed;
+  z-index: 1001;
+  color: #f2f5ee;
+  background: #0b1210;
+  border: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  inset: 0;
+  overscroll-behavior: contain;
+  font-family: DMSans_400Regular, system-ui, sans-serif;
+}
+
+.pitchside-intro-shell {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: clamp(12px, 3vh, 28px);
+  width: min(100%, 480px);
+  min-height: 100%;
+  margin-inline: auto;
+  padding: max(14px, env(safe-area-inset-top))
+    max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom))
+    max(20px, env(safe-area-inset-left));
+}
+
+.pitchside-intro header,
+.pitchside-intro-actions,
+.pitchside-intro-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pitchside-intro header {
+  justify-content: space-between;
+}
+.pitchside-intro-brand {
+  font-weight: 750;
+}
+.pitchside-intro-brand img {
+  border: 1px solid #26372f;
+  border-radius: 10px;
+}
+
+.pitchside-intro button {
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid #324339;
+  border-radius: 14px;
+  background: #141e1a;
+  color: #f2f5ee;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.pitchside-intro button:disabled {
+  color: #9fb0a6;
+  opacity: 0.42;
+  cursor: default;
+}
+.pitchside-intro button:not(:disabled):active {
+  opacity: 0.78;
+}
+.pitchside-intro .pitchside-intro-primary {
+  flex: 1;
+  color: #0b1210;
+  background: #c8f25a;
+  border-color: #c8f25a;
+}
+.pitchside-intro .pitchside-intro-skip {
+  background: transparent;
+  border-color: transparent;
+  color: #c8d4c6;
+}
+.pitchside-intro-panel {
+  align-self: center;
+  touch-action: pan-y pinch-zoom;
+}
+
+.pitchside-intro-art {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  height: clamp(132px, 33vh, 260px);
+  border: 1px solid #385031;
+  border-radius: 26px;
+  background: radial-gradient(
+    ellipse at 62% 30%,
+    #39572a,
+    #162918 59%,
+    #102017 100%
+  );
+  color: #c8f25a;
+}
+
+.pitchside-intro-art::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 13% 16%;
+  border: 1px solid rgb(200 242 90 / 28%);
+  border-radius: 14px;
+  background: linear-gradient(
+    90deg,
+    transparent 49.8%,
+    rgb(200 242 90 / 25%) 50%,
+    transparent 50.2%
+  );
+  transform: rotate(-12deg) scale(1.4);
+}
+
+.pitchside-intro-art::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 44%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgb(200 242 90 / 28%);
+}
+
+.pitchside-intro-art-symbol {
+  display: grid;
+  place-items: center;
+  gap: 10px;
+  width: clamp(92px, 28vw, 138px);
+  aspect-ratio: 1;
+  border-radius: 25%;
+  background: #101d15;
+  border: 1px solid #5f803d;
+  box-shadow: 0 16px 42px #050d08a0;
+  transform: rotate(-6deg);
+}
+
+.pitchside-intro-art-symbol svg {
+  width: 46%;
+  height: 46%;
+}
+.pitchside-intro-art-symbol img {
+  width: 72%;
+  height: auto;
+  border-radius: 18px;
+}
+.pitchside-intro-art-clock .pitchside-intro-art-symbol {
+  transform: rotate(6deg);
+}
+.pitchside-intro-art-photos {
+  background: radial-gradient(
+    ellipse at 62% 30%,
+    #67472f,
+    #312620 60%,
+    #1b2119 100%
+  );
+  color: #ffb547;
+  border-color: #6d5139;
+}
+.pitchside-intro-art-photos .pitchside-intro-art-symbol {
+  border-color: #966840;
+  background: #291e16;
+}
+.pitchside-intro-art-photos::before,
+.pitchside-intro-art-photos::after {
+  border-color: rgb(255 181 71 / 28%);
+}
+
+.pitchside-intro h1 {
+  margin: clamp(14px, 3.3vh, 30px) 0 8px;
+  max-width: 18ch;
+  color: #f2f5ee;
+  font:
+    750 clamp(2rem, 9vw, 3rem)/1.05 BricolageGrotesque_700Bold,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.pitchside-intro h1:focus {
+  outline: none;
+}
+
+.pitchside-intro p {
+  margin: 0;
+  color: #bbc7be;
+  font-size: clamp(0.94rem, 4vw, 1.08rem);
+  line-height: 1.5;
+}
+.pitchside-intro-steps {
+  display: flex;
+  justify-content: center;
+}
+.pitchside-intro-steps button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.pitchside-intro-steps button::after {
+  content: "";
+  width: 20px;
+  height: 5px;
+  border-radius: 5px;
+  background: #45584a;
+}
+.pitchside-intro-steps button[aria-current="step"]::after {
+  width: 28px;
+  background: #c8f25a;
+}
+
+@media (max-height: 580px) {
+  .pitchside-intro-art {
+    height: 114px;
+  }
+  .pitchside-intro-art-symbol {
+    width: 76px;
+  }
+}
