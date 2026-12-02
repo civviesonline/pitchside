@@ -1,8 +1,54 @@
 export function haptic(kind: "goal" | "undo") {
   try {
-    navigator.vibrate?.(kind === "goal" ? [25, 35, 25] : 20);
+    navigator.vibrate?.(kind === "goal" ? [65, 45, 85] : 20);
   } catch {
     /* Optional hardware feedback never blocks a score. */
+  }
+}
+
+let torchBusy = false;
+
+// A short camera stream is needed to control the rear flashlight in a PWA.
+// Release every track after probing or pulsing, including after a denial.
+export async function goalTorch(pulse: boolean, signal?: AbortSignal) {
+  if (
+    torchBusy ||
+    signal?.aborted ||
+    document.hidden ||
+    !navigator.mediaDevices?.getUserMedia
+  )
+    return false;
+  torchBusy = true;
+  let stream: MediaStream | undefined;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 320 },
+        height: { ideal: 240 },
+      },
+      audio: false,
+    });
+    const track = stream.getVideoTracks()[0];
+    const capabilities = track?.getCapabilities?.() as
+      (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    if (!track || signal?.aborted || document.hidden || !capabilities?.torch)
+      return false;
+    if (pulse) {
+      await track.applyConstraints({
+        advanced: [{ torch: true } as MediaTrackConstraintSet],
+      });
+      await new Promise<void>((resolve) => setTimeout(resolve, 210));
+      await track.applyConstraints({
+        advanced: [{ torch: false } as MediaTrackConstraintSet],
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    stream?.getTracks().forEach((track) => track.stop());
+    torchBusy = false;
   }
 }
 export function keepScreenAwake() {

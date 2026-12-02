@@ -111,7 +111,11 @@ export default function Squad() {
           </Label>
         </View>
       </View>
-      <TeamCrestControls tournament={team.tournament_id} team={team.id} />
+      <TeamCrestControls
+        tournament={team.tournament_id}
+        team={team.id}
+        registered={team.registration_crest}
+      />
       <View style={styles.row}>
         {[
           ["Played", standing.played],
@@ -241,7 +245,7 @@ export default function Squad() {
               )
                 throw Error("Check team name and code");
               await dispatch("team.save", {
-                ...team,
+                id: team.id,
                 name: name.trim(),
                 short_code: code.trim().toUpperCase(),
                 crest_color: color,

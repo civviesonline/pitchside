@@ -6,6 +6,7 @@ export type Team = {
   short_code: string;
   crest_color: string;
   slogan?: string | null;
+  registration_crest?: boolean;
 };
 export type Player = {
   id: string;

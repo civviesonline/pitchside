@@ -7,18 +7,25 @@ import {
 } from "../domain/persistence";
 import { create } from "zustand";
 import * as Crypto from "expo-crypto";
-import seed from "../data/seed.json";
 import { DurableQueue, project } from "../domain/operations";
 import type { Kind, Operation, Snapshot } from "../domain/types";
 import { queryClient } from "../lib/query";
 import { configured, supabase } from "../lib/supabase";
 
+const testFixtures =
+  !configured && process.env.EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES === "1";
+
 function initial(): Snapshot {
-  const data = JSON.parse(JSON.stringify(seed)) as Snapshot;
-  data.audit = [];
-  if (configured)
+  if (process.env.EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES !== "1" || configured)
     return {
-      tournament: { ...data.tournament, id: "", name: "Choose a tournament" },
+      tournament: {
+        id: "",
+        name: "Choose a tournament",
+        season: "",
+        default_format: "two_halves",
+        default_duration_minutes: 25,
+        halftime_minutes: 5,
+      },
       teams: [],
       players: [],
       matches: [],
@@ -28,6 +35,10 @@ function initial(): Snapshot {
       weeklyTeams: [],
       audit: [],
     };
+  const data = JSON.parse(
+    JSON.stringify(require("../data/seed.json")),
+  ) as Snapshot;
+  data.audit = [];
   const live = data.matches.find((m) => m.status === "live");
   if (live) {
     live.timer_started_at = new Date(Date.now() - 23 * 60000).toISOString();
@@ -67,9 +78,11 @@ export const useApp = create<State>(() => ({
   revision: 0,
   storageRevision: 0,
   error: "",
-  mode: configured ? "cloud" : "demo",
+  mode: testFixtures ? "demo" : "cloud",
 }));
-export const cacheKey = configured ? "pitchside-cloud-v1" : "pitchside-demo-v1";
+export const cacheKey = testFixtures
+  ? "pitchside-demo-v1"
+  : "pitchside-cloud-v1";
 async function save(
   next: { base: Snapshot; ops: Operation[] },
   intent?: QueueWrite,

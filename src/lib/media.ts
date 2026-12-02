@@ -29,7 +29,11 @@ export function mediaUrl(item: MediaItem) {
   return `${url}?v=${encodeURIComponent(item.updated_at)}`;
 }
 
-async function prepareImage(file: File, kind: MediaKind): Promise<Blob> {
+export async function prepareImage(
+  file: File,
+  kind: MediaKind,
+  maxDimension = kind === "match" ? 1600 : 512,
+): Promise<Blob> {
   if (!file.size || file.size > 20 * 1024 * 1024)
     throw new Error("Choose an image under 20 MB.");
   if (
@@ -48,7 +52,7 @@ async function prepareImage(file: File, kind: MediaKind): Promise<Blob> {
     });
     const longest = Math.max(image.naturalHeight, image.naturalWidth);
     if (!longest) throw new Error("This image has no usable pixels.");
-    const scale = Math.min(1, (kind === "match" ? 1600 : 512) / longest);
+    const scale = Math.min(1, maxDimension / longest);
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));

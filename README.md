@@ -29,7 +29,7 @@ npm run preview          # http://localhost:4173, real PWA/offline behaviour
 
 Localhost is a secure context for testing on the computer. For **phone installation**, use the published HTTPS address; plain HTTP to a LAN IP does not enable service workers. Do not use the Metro/Expo Go QR workflow.
 
-Without credentials, the app displays a **LOCAL DEMO** with six teams, 48 players and sample fixtures/results. Settings → Try scorer controls enables local demo editing. Demo actions stay separate from live competition data.
+Normal builds require the dedicated Pitchside Supabase URL and publishable key. Local automated tests can opt into test fixtures without touching the live tournament.
 
 ## Connect the separate Supabase project
 
@@ -68,6 +68,10 @@ Register a squad from its team page. The form has 15 name slots, and the paste o
 
 Existing Pitchside projects need [the squad and media migration](supabase/migrations/202612020001_squad_media.sql) before deploying this app version. For new projects, the combined setup includes this migration.
 
+Tournament admins can create or close one-use captain links from **Teams → Team registrations**. Captains submit a squad, slogan and optional crest from the private link. Admins can edit link labels and expiry, correct submissions, and approve or reject them. Approved teams are published together with their roster and crest. Existing projects need [the team registration migration](supabase/migrations/202612020002_team_registration.sql).
+
+The live scoreboard shows a countdown and progress bar, including half-time and added time. **Goal alerts** lets the scorer turn vibration on or off and enable a short flashlight pulse on browsers that can control the rear camera torch. The scoreboard highlights a goal even when hardware feedback is unavailable.
+
 ## Offline and update guarantees
 
 The production build precaches only public HTML, scripts, styles, icons and fonts. **No Supabase API, RPC response, sign-in URL or authentication session is stored in the service-worker cache.** Cached HTML cannot approve a server mutation. Without a connection, actions remain pending until an authenticated idempotent RPC receipt confirms them.
@@ -82,7 +86,7 @@ Two scorers independently logging the same real goal create two different UUIDs/
 
 This repo's [vercel.json](vercel.json) sets `npm run build`, `dist`, SPA rewrites for match/team/report/auth links, manifest MIME type and non-stale service-worker headers. The existing Vercel **pitchside** project connects to `civviesonline/pitchside` on `main`; it is separate from Splash House. Set the two `EXPO_PUBLIC_` values in that project's build environment when the dedicated database is ready, then redeploy. Production uses HTTPS.
 
-`npm run check:config` loads Expo's environment files and checks the public configuration without printing values. The build runs this automatically: missing both values produces a clearly labelled demo, a partial/invalid configuration fails, and secret/service-role keys are rejected. Passing this check means the public values are present; it does not verify the live schema, permissions or email delivery.
+`npm run check:config` loads Expo's environment files and checks the public configuration without printing values. A normal build requires both values, and Vercel rejects the local test fixture flag. The build also rejects secret and service-role keys.
 
 For the remaining real-device checks, follow [the phone acceptance steps](docs/PHONE-ACCEPTANCE.md).
 
@@ -91,9 +95,9 @@ For the remaining real-device checks, follow [the phone acceptance steps](docs/P
 ```sh
 npm run typecheck
 npm test                 # football, clock, durable queue and cross-tab merge/update tests
-npm run build
+EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES=1 npm run build  # with Supabase values unset for browser fixture tests
 npm run test:pwa         # real production worker/offline/browser tests on isolated port 4174
-npm run test:browser     # development scorer tests; start dev on localhost:8083 first
+npm run test:browser     # start dev on localhost:8083 with EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES=1 first
 ```
 
 Browser tests use system Chromium at `/usr/bin/chromium`; override `PLAYWRIGHT_CHROMIUM_EXECUTABLE` for another executable. Production tests copy `dist` into ignored `artifacts/pwa-host` to test service-worker updates without modifying the real build. Screenshots and generated image/PDF artifacts are ignored by Git.

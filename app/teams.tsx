@@ -23,6 +23,9 @@ export default function Teams() {
   const d = useData();
   useApp((s) => s.role);
   useApp((s) => s.demoScorer);
+  const canManageRegistrations = useApp(
+    (s) => s.ready && s.mode === "cloud" && s.role === "admin",
+  );
   const [search, setSearch] = useState(""),
     [open, setOpen] = useState(false),
     [name, setName] = useState(""),
@@ -40,6 +43,11 @@ export default function Teams() {
           />
         )}
       </View>
+      {canManageRegistrations && (
+        <Button secondary onPress={() => router.push("/registrations")}>
+          Team registrations
+        </Button>
+      )}
       <Input
         label="Find a team"
         value={search}

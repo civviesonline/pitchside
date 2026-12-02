@@ -3,6 +3,7 @@ import { Image, View } from "react-native";
 import { useApp } from "../state/store";
 import { confirm } from "../lib/actions";
 import { queryClient } from "../lib/query";
+import { registrationRpc } from "../lib/registration";
 import { C } from "../lib/theme";
 import {
   mediaBatchSize,
@@ -31,6 +32,7 @@ function MediaControls({
   entity,
   ready,
   current,
+  removeRegistered,
   onUploaded,
 }: {
   tournament: string;
@@ -38,6 +40,7 @@ function MediaControls({
   entity: string;
   ready: boolean;
   current?: MediaItem;
+  removeRegistered?: () => Promise<void>;
   onUploaded?: (path: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -113,9 +116,9 @@ function MediaControls({
         >
           {multiple
             ? "Upload match photos"
-            : `${current ? "Replace" : "Upload"} ${name}`}
+            : `${current || removeRegistered ? "Replace" : "Upload"} ${name}`}
         </Button>
-        {current && (
+        {(current || removeRegistered) && (
           <Button
             secondary
             danger
@@ -129,7 +132,8 @@ function MediaControls({
                   working.current = true;
                   setBusy(true);
                   try {
-                    await removeMedia(current.path);
+                    if (current) await removeMedia(current.path);
+                    else await removeRegistered?.();
                     await queryClient.invalidateQueries({ queryKey });
                     setMessage("Image removed.");
                   } finally {
@@ -160,9 +164,11 @@ function MediaControls({
 export function TeamCrestControls({
   tournament,
   team,
+  registered,
 }: {
   tournament: string;
   team: string;
+  registered?: boolean;
 }) {
   const editor = useMediaEditor(tournament);
   const media = useMedia(tournament, "crest");
@@ -175,6 +181,22 @@ export function TeamCrestControls({
       entity={team}
       ready={media.isSuccess}
       current={media.data?.find((item) => item.path === path)}
+      removeRegistered={
+        registered
+          ? async () => {
+              await registrationRpc("remove_registration_crest", {
+                p_tournament: tournament,
+                p_team: team,
+              });
+              await queryClient.invalidateQueries({
+                queryKey: ["snapshot", tournament],
+              });
+              await queryClient.invalidateQueries({
+                queryKey: ["registered-crest", team],
+              });
+            }
+          : undefined
+      }
     />
   );
 }

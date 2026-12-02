@@ -43,15 +43,23 @@
           "value": "strict-origin-when-cross-origin"
         }
       ]
+    },
+    {
+      "source": "/register/:token",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/(table|awards|teams|settings|fixture)",
+      "source": "/(table|awards|teams|settings|fixture|registrations)",
       "destination": "/index.html"
     },
     {
-      "source": "/(match|report|lineup|team|player)/:id",
+      "source": "/(match|report|lineup|team|player|register)/:id",
       "destination": "/index.html"
     },
     {

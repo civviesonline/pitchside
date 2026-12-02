@@ -44,7 +44,7 @@
     "export:web": "npm run build",
     "test:browser": "playwright test",
     "format:check": "prettier --check app src tests scripts/*.mjs scripts/service-worker.js playwright*.ts public/index.html public/manifest.webmanifest vercel.json",
-    "build": "npm run check:config && expo export --platform web --max-workers 2 && node scripts/build-pwa.mjs",
+    "build": "npm run check:config && node scripts/export-web.mjs && node scripts/build-pwa.mjs",
     "preview": "node scripts/serve-pwa.mjs",
     "test:pwa": "playwright test --config playwright.pwa.config.ts",
     "check:config": "node scripts/check-config.mjs"

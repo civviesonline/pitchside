@@ -54,6 +54,17 @@ export default function Settings() {
       String(s.base.tournament.halftime_minutes),
     );
   const pending = s.ops.filter((o) => o.owner === actor());
+  if (!supabase && s.mode !== "demo")
+    return (
+      <Page>
+        <Back />
+        <Title>Touchline settings</Title>
+        <Body>
+          Pitchside needs a Supabase connection. Set the project URL and
+          publishable key to continue.
+        </Body>
+      </Page>
+    );
   return (
     <Page>
       <Back />
@@ -61,7 +72,7 @@ export default function Settings() {
       <PwaCard />
       {s.mode === "demo" ? (
         <Card>
-          <Label>Local demo</Label>
+          <Label>Local test data</Label>
           <Body>
             This sample tournament is stored only on this device. Nothing here
             is sent to Supabase.
@@ -71,10 +82,6 @@ export default function Settings() {
           >
             {s.demoScorer ? "Switch to viewer" : "Try scorer controls"}
           </Button>
-          <Body muted>
-            The live tournament is not connected yet. This demo stays separate
-            from live scores.
-          </Body>
         </Card>
       ) : (
         <>
@@ -379,7 +386,7 @@ export default function Settings() {
           <Label>{pending.length} saved actions</Label>
           <Body muted>
             {s.mode === "demo"
-              ? "Demo changes stay on this device."
+              ? "Test changes stay on this device."
               : "Actions replay in order. A failed action stays saved until you retry or discard it."}
           </Body>
           {pending

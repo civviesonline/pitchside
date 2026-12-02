@@ -12,8 +12,21 @@ const config = (
 const jwt = (role) =>
   `header.${Buffer.from(JSON.stringify({ role })).toString("base64url")}.signature`;
 
-test("configuration distinguishes demo, partial setup and public cloud credentials", () => {
-  assert.equal(checkConfig({}), "demo");
+test("normal builds require public cloud credentials and fixtures are local only", () => {
+  assert.throws(() => checkConfig({}), /Set both/);
+  assert.equal(
+    checkConfig({ EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES: "1" }),
+    "test",
+  );
+  assert.throws(
+    () =>
+      checkConfig({
+        ...config(),
+        VERCEL: "1",
+        EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES: "1",
+      }),
+    /cannot be enabled on Vercel/,
+  );
   assert.equal(checkConfig(config()), "cloud");
   assert.equal(checkConfig(config(jwt("anon"))), "cloud");
   assert.throws(() => checkConfig(config("")), /Set both/);

@@ -96,6 +96,36 @@ test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF expor
   page,
   context,
 }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "vibrate", {
+      value: (pattern: number[]) => {
+        document.documentElement.dataset.goalVibration =
+          JSON.stringify(pattern);
+        return true;
+      },
+    });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      value: async () => {
+        const track = {
+          getCapabilities: () => ({ torch: true }),
+          applyConstraints: async (constraints: {
+            advanced: { torch: boolean }[];
+          }) => {
+            const current = document.documentElement.dataset.goalTorch ?? "";
+            document.documentElement.dataset.goalTorch =
+              current + (constraints.advanced[0].torch ? "on" : "-off");
+          },
+          stop: () => {
+            const current = Number(
+              document.documentElement.dataset.torchStops ?? "0",
+            );
+            document.documentElement.dataset.torchStops = String(current + 1);
+          },
+        };
+        return { getTracks: () => [track], getVideoTracks: () => [track] };
+      },
+    });
+  });
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await ready(page);
@@ -124,7 +154,31 @@ test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF expor
   await page.reload();
   await expect(page.getByText("Matchday", { exact: true })).toBeVisible();
   await scorer(page);
+  await expect(
+    page.getByRole("progressbar", { name: "Time remaining" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Goal alerts", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Enable goal flashlight", exact: true })
+    .click();
+  await expect(
+    page.getByText("Flashlight enabled for this scoring screen.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Close Goal alerts", exact: true })
+    .click();
   await page.getByRole("button", { name: "Goal for Northside FC" }).click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-goal-vibration",
+    "[65,45,85]",
+  );
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-goal-torch",
+    "on-off",
+  );
+  await expect(page.locator("html")).toHaveAttribute("data-torch-stops", "2");
   await page
     .getByRole("button", { name: "Tunde A.", exact: true })
     .first()

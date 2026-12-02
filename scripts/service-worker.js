@@ -57,7 +57,7 @@ self.addEventListener("fetch", (event) => {
   // scores wait to sync would otherwise bypass the explicit update guard.
   if (
     request.mode === "navigate" &&
-    /^\/(?:$|(?:table|awards|teams|settings|fixture)\/?$|(?:match|report|lineup|team|player)\/[^/]+\/?$|auth\/callback\/?$)/.test(
+    /^\/(?:$|(?:table|awards|teams|settings|fixture|registrations)\/?$|(?:match|report|lineup|team|player)\/[^/]+\/?$|auth\/callback\/?$)/.test(
       url.pathname,
     )
   ) {

@@ -16,7 +16,7 @@ export default function Callback() {
       </Title>
       <Body>
         {mode === "demo"
-          ? "You can explore the local demo in Settings."
+          ? "This build is running local browser tests."
           : error ||
             "Keep this device connected while your email link is verified."}
       </Body>

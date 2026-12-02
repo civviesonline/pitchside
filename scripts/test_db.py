@@ -127,6 +127,70 @@ try:
     op('potm.save',dict(id=str(uuid.uuid4()),match_id=sm,player_id=p2))
     print('PASS: read snapshot, canonical views, tournament defaults, skipped-lineup POTM and substitution undo')
     print('PASS: public read-only viewers, tournament scoping, cross-team player rejection, scorer/admin separation and private receipts')
+    def anon(sql,fail=False):return q('set role anon;'+sql,fail=fail)
+    admin_create=f"select public.create_team_registration_link('{t1}')"
+    auth(admin_create,user=scorer,fail=True)
+    anon(admin_create,fail=True)
+    token=auth(admin_create)
+    assert len(token)==64 and q(f"select count(*) from public.team_registration_links where encode(token_hash,'hex')='{token}'")=='0'
+    assert json.loads(anon(f"select public.team_registration_info('{token}')"))['status']=='open'
+    anon('select * from public.team_registration_links',fail=True)
+    anon(f"select * from public.list_team_registrations('{t1}')",fail=True)
+    auth(f"select * from public.list_team_registrations('{t1}')",user=other,fail=True)
+    invite_id=q(f"select id from public.team_registration_links where token_hash=sha256(convert_to('{token}','UTF8'))")
+    edit_link=f"select public.edit_registration_link('{t1}','{invite_id}','Captain Athletic invite',21)"
+    auth(edit_link,user=scorer,fail=True)
+    auth(edit_link)
+    assert auth(f"select label from public.list_team_registrations('{t1}') where id='{invite_id}'")=='Captain Athletic invite'
+    crest_png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2XkAAAAASUVORK5CYII='
+    submit=lambda secret,name,code,roster,crest='null': f"select public.submit_team_registration('{secret}','{name}','{code}','Test slogan','{json.dumps(roster)}'::jsonb,{crest})"
+    roster=[f'Captain squad {n}' for n in range(1,16)]
+    anon(submit(token,'Captain Athletic','CAP',roster+['extra']),fail=True)
+    anon(submit(token,'Captain Athletic','CAP',[None]),fail=True)
+    anon(submit(token,'Captain Athletic','CAP',roster,"'aW52YWxpZCBmaWxl'"),fail=True)
+    anon(submit(token,'Captain Athletic','CAP',roster,f"'{crest_png}'"))
+    anon(submit(token,'Changed name','NO',roster))
+    assert anon("select count(*) from public.teams where name='Captain Athletic'")=='0'
+    assert anon("select count(*) from public.players where name like 'Captain squad %'")=='0'
+    assert json.loads(anon(f"select public.team_registration_info('{token}')"))['status']=='pending'
+    assert auth(f"select team_name from public.list_team_registrations('{t1}') where id='{invite_id}'")=='Captain Athletic'
+    anon(f"select public.review_registration_crest('{t1}','{invite_id}')",fail=True)
+    assert auth(f"select public.review_registration_crest('{t1}','{invite_id}')")==crest_png
+    auth(edit_link,fail=True)
+    corrected=['Corrected captain']+roster[1:]
+    edit_submission=f"select public.edit_team_registration('{t1}','{invite_id}','Captain Athletic','CAP','Corrected slogan','{json.dumps(corrected)}'::jsonb,false,null)"
+    auth(edit_submission,user=scorer,fail=True)
+    auth(edit_submission)
+    assert auth(f"select public.review_registration_crest('{t1}','{invite_id}')")==crest_png
+    approval=f"select public.review_team_registration('{t1}','{invite_id}','approve')"
+    auth(approval,user=scorer,fail=True)
+    auth(f"select public.review_team_registration('{t2}','{invite_id}','approve')",user=other,fail=True)
+    new_team=auth(approval)
+    assert auth(approval)==new_team
+    assert anon(f"select name||':'||slogan from public.teams where id='{new_team}'")=='Captain Athletic:Corrected slogan'
+    assert anon(f"select count(*) from public.players where team_id='{new_team}'")=='15'
+    assert anon(f"select name from public.players where team_id='{new_team}' and sort_order=0")=='Corrected captain'
+    assert anon(f"select public.read_registration_crest('{new_team}')")==crest_png
+    auth(f"select public.remove_registration_crest('{t1}','{new_team}')",user=scorer,fail=True)
+    auth(f"select public.remove_registration_crest('{t1}','{new_team}')")
+    assert anon(f"select registration_crest from public.teams where id='{new_team}'")=='f'
+    assert anon(f"select public.read_registration_crest('{new_team}') is null")=='t'
+    assert q(f"select players is null and crest_base64 is null from public.team_registration_links where id='{invite_id}'")=='t'
+    rejected=auth(admin_create)
+    anon(submit(rejected,'Another team','CAP',roster))
+    rejected_id=q(f"select id from public.team_registration_links where token_hash=sha256(convert_to('{rejected}','UTF8'))")
+    auth(f"select public.review_team_registration('{t1}','{rejected_id}','approve')",fail=True)
+    auth(f"select public.review_team_registration('{t1}','{rejected_id}','reject')")
+    assert json.loads(anon(f"select public.team_registration_info('{rejected}')"))['status']=='rejected'
+    revoked=auth(admin_create)
+    revoked_id=q(f"select id from public.team_registration_links where token_hash=sha256(convert_to('{revoked}','UTF8'))")
+    auth(f"select public.review_team_registration('{t1}','{revoked_id}','revoke')")
+    anon(submit(revoked,'Closed team','CLD',roster),fail=True)
+    expired=auth(admin_create)
+    q(f"update public.team_registration_links set expires_at=now()-interval '1 second' where token_hash=sha256(convert_to('{expired}','UTF8'))")
+    assert json.loads(anon(f"select public.team_registration_info('{expired}')"))['status']=='expired'
+    anon(submit(expired,'Expired team','EXP',roster),fail=True)
+    print('PASS: private captain links, one submission, 15 players and crest published on approval, permissions, expiry and revocation')
     seed_id=json.loads((ROOT/'src/data/seed.json').read_text())['tournament']['id']
     # A separate sample tournament: no existing test/real tournament is changed.
     seed=(ROOT/'supabase/seed.sql').read_text()

@@ -11,16 +11,35 @@ export function Scoreboard({
   data,
   match,
   large = false,
+  celebration = "",
 }: {
   data: Snapshot;
   match: Match;
   large?: boolean;
+  celebration?: string;
 }) {
   const now = useNow(),
     s = score(match, data.events),
     t = clock(match, now);
+  const halfTime = match.timer_state === "halftime";
+  const addedCountdown =
+    match.status === "live" &&
+    !halfTime &&
+    t.timeUp &&
+    t.addedTimeRemaining > 0;
+  const remaining = addedCountdown ? t.addedTimeRemaining : t.remaining;
+  const duration =
+    (addedCountdown
+      ? match.added_time_minutes
+      : halfTime
+        ? match.halftime_minutes
+        : match.duration_minutes) * 60000;
+  const progress =
+    duration > 0 ? Math.round(Math.min(1, remaining / duration) * 100) : 0;
+  const seconds = Math.ceil(remaining / 1000);
+  const display = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   return (
-    <Card>
+    <Card accent={Boolean(celebration)}>
       <View style={styles.row}>
         <Label color={match.status === "live" ? C.lime : C.muted}>
           {match.status === "live"
@@ -31,6 +50,11 @@ export function Scoreboard({
         </Label>
         <Label>{match.pitch}</Label>
       </View>
+      {celebration !== "" && (
+        <View accessibilityLiveRegion="polite">
+          <Label color={C.lime}>Goal · {celebration}</Label>
+        </View>
+      )}
       <View style={styles.row}>
         {[match.home_team_id, "score", match.away_team_id].map((id, i) =>
           i === 1 ? (
@@ -70,17 +94,28 @@ export function Scoreboard({
           <View style={styles.divider} />
           <View style={[styles.row, { alignItems: "baseline" }]}>
             <Text
-              style={{ fontFamily: F.display, fontSize: 42, color: C.text }}
+              accessibilityLabel={`Time remaining ${display}`}
+              style={{
+                fontFamily: F.display,
+                fontSize: 42,
+                color:
+                  remaining <= 60000 && match.status === "live"
+                    ? C.amber
+                    : C.text,
+              }}
             >
-              {t.text}
+              {display}
             </Text>
-            {t.overtime > 0 && match.status !== "finished" && (
-              <Text
-                style={{ fontFamily: F.display, color: C.lime, fontSize: 26 }}
-              >
-                +{t.added}
-              </Text>
-            )}
+            {t.overtime > 0 &&
+              !addedCountdown &&
+              !halfTime &&
+              match.status !== "finished" && (
+                <Text
+                  style={{ fontFamily: F.display, color: C.lime, fontSize: 26 }}
+                >
+                  +{t.added}
+                </Text>
+              )}
             <Text
               style={[styles.body, { fontSize: 11, color: C.muted, flex: 1 }]}
             >
@@ -90,19 +125,49 @@ export function Scoreboard({
                   ? "Half-time"
                   : match.timer_state === "paused"
                     ? "Clock paused"
-                    : match.format === "single"
-                      ? "Single period"
-                      : `${match.half === 1 ? "1st" : "2nd"} half`}
-              {match.added_time_minutes
+                    : addedCountdown
+                      ? "Added time remaining"
+                      : match.format === "single"
+                        ? "Time remaining"
+                        : `Time left · ${match.half === 1 ? "1st" : "2nd"} half`}
+              {match.added_time_minutes && !addedCountdown && !halfTime
                 ? ` · +${match.added_time_minutes} min`
                 : ""}
             </Text>
           </View>
+          {match.status === "live" && (
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Time remaining"
+              accessibilityValue={{ now: progress, min: 0, max: 100 }}
+              style={{
+                height: 5,
+                borderRadius: 3,
+                backgroundColor: C.raised,
+                overflow: "hidden",
+              }}
+            >
+              <View
+                style={{
+                  width: `${progress}%`,
+                  height: 5,
+                  backgroundColor: remaining <= 60000 ? C.amber : C.lime,
+                }}
+              />
+            </View>
+          )}
         </>
       )}
       {!large && match.status === "live" && (
         <Label>
-          {match.half === 1 ? "1st" : "2nd"} half · {t.minute}′
+          {halfTime
+            ? "Half-time"
+            : addedCountdown
+              ? "Added time"
+              : match.format === "single"
+                ? "Live clock"
+                : `${match.half === 1 ? "1st" : "2nd"} half`}{" "}
+          · {display} left
         </Label>
       )}
     </Card>

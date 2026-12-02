@@ -25,6 +25,7 @@ import { C, F } from "../lib/theme";
 import { useApp, actor } from "../state/store";
 import type { Team } from "../domain/types";
 import { mediaUrl, useMedia } from "../lib/media";
+import { crestSource, useRegisteredCrest } from "../lib/registration";
 
 export function Label({
   children,
@@ -204,7 +205,15 @@ export function Crest({ team, size = 42 }: { team?: Team; size?: number }) {
     data?.find(
       (row) => row.path === `${team.tournament_id}/crest/${team.id}/crest.png`,
     );
-  const url = item && mediaUrl(item);
+  const { data: registeredCrest } = useRegisteredCrest(
+    team?.id,
+    Boolean(!item && team?.registration_crest),
+  );
+  const url = item
+    ? mediaUrl(item)
+    : registeredCrest && team?.registration_crest
+      ? crestSource(registeredCrest)
+      : undefined;
   const [failedUrl, setFailedUrl] = useState<string>();
   return (
     <View
@@ -283,7 +292,7 @@ export function Status() {
   if (mode === "demo")
     return (
       <View style={styles.status}>
-        <Label color={C.amber}>LOCAL DEMO · NOT CONNECTED TO A SERVER</Label>
+        <Label color={C.amber}>LOCAL TEST BUILD</Label>
       </View>
     );
   if (!online || count || error)

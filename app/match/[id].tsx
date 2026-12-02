@@ -1,8 +1,9 @@
 import { LastChanges } from "../../src/components/audit";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { View, Text, Pressable } from "react-native";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { haptic, keepScreenAwake } from "../../src/lib/browser";
+import SlidersHorizontal from "lucide-react-native/icons/sliders-horizontal";
+import { goalTorch, haptic, keepScreenAwake } from "../../src/lib/browser";
 
 import {
   Page,
@@ -15,6 +16,7 @@ import {
   Chip,
   Sheet,
   Input,
+  IconButton,
   styles,
   useNow,
 } from "../../src/components/ui";
@@ -55,8 +57,30 @@ export default function LiveScorer() {
     [home, setHome] = useState(""),
     [away, setAway] = useState(""),
     [toast, setToast] = useState<string | null>(null);
+  const [alertSettings, setAlertSettings] = useState(false);
+  const [vibration, setVibration] = useState(true);
+  const [flashlight, setFlashlight] = useState(false);
+  const [checkingTorch, setCheckingTorch] = useState(false);
+  const [torchMessage, setTorchMessage] = useState("");
+  const [celebration, setCelebration] = useState("");
+  const camera = useRef<AbortController | null>(null);
   const edit = canEdit();
-  useFocusEffect(useCallback(() => keepScreenAwake(), []));
+  useFocusEffect(
+    useCallback(() => {
+      const controller = new AbortController();
+      camera.current = controller;
+      const release = keepScreenAwake();
+      return () => {
+        controller.abort();
+        release();
+      };
+    }, []),
+  );
+  useEffect(() => {
+    if (!celebration) return;
+    const timeout = setTimeout(() => setCelebration(""), 1200);
+    return () => clearTimeout(timeout);
+  }, [celebration, toast]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 8000);
@@ -94,13 +118,18 @@ export default function LiveScorer() {
       });
       setGoal(eventId);
       setToast(eventId);
-      haptic("goal");
+      if (m.status === "live") {
+        setCelebration(teamFor(d, team)?.name ?? "Goal");
+        if (vibration) haptic("goal");
+        if (flashlight) void goalTorch(true, camera.current?.signal);
+      }
     });
   const undo = (eventId: string) =>
     attempt(async () => {
       await dispatch("event.delete", { id: eventId, match_id: m.id });
       setToast(null);
-      haptic("undo");
+      setCelebration("");
+      if (vibration) haptic("undo");
     });
   return (
     <Page>
@@ -109,8 +138,61 @@ export default function LiveScorer() {
         <Label color={edit ? C.lime : C.muted}>
           {edit ? "SCORER" : "LIVE VIEW"}
         </Label>
+        {edit && m.status === "live" && (
+          <IconButton
+            icon={SlidersHorizontal}
+            label="Goal alerts"
+            onPress={() => setAlertSettings(true)}
+          />
+        )}
       </View>
-      <Scoreboard data={d} match={m} large />
+      <Scoreboard data={d} match={m} large celebration={celebration} />
+      <Sheet
+        title="Goal alerts"
+        visible={alertSettings}
+        onClose={() => setAlertSettings(false)}
+      >
+        <Body muted>
+          Pitchside highlights every live goal. Vibration and the rear
+          flashlight depend on your device and browser.
+        </Body>
+        <Chip selected={vibration} onPress={() => setVibration(!vibration)}>
+          {vibration ? "Goal vibration on" : "Goal vibration off"}
+        </Chip>
+        <Button
+          secondary
+          disabled={checkingTorch}
+          onPress={() => {
+            if (flashlight) {
+              setFlashlight(false);
+              setTorchMessage("");
+              return;
+            }
+            setCheckingTorch(true);
+            setTorchMessage("");
+            void goalTorch(false, camera.current?.signal).then((supported) => {
+              setFlashlight(supported);
+              setTorchMessage(
+                supported
+                  ? "Flashlight enabled for this scoring screen."
+                  : "The rear flashlight is unavailable in this browser or camera access was declined.",
+              );
+              setCheckingTorch(false);
+            });
+          }}
+        >
+          {checkingTorch
+            ? "Checking flashlight…"
+            : flashlight
+              ? "Turn off goal flashlight"
+              : "Enable goal flashlight"}
+        </Button>
+        <Body muted>
+          Enabling the flashlight briefly uses the rear camera to check support.
+          Pitchside takes no pictures.
+        </Body>
+        {torchMessage !== "" && <Body>{torchMessage}</Body>}
+      </Sheet>
       {m.status === "finished" && (
         <Button onPress={() => router.push(`/report/${m.id}`)}>
           Match report & share

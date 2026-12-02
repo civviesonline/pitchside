@@ -12,7 +12,7 @@ Android: open the app in Chrome → browser menu → Install app.
 
 iPhone: open the app in Safari → Share → Add to Home Screen → Open as Web App if shown → Add.
 
-Open the new icon. In Settings, wait for **Offline ready**. For the cloud test, Settings must offer **Email me a sign-in link**. **LOCAL DEMO** means this build has no Supabase connection; demo goals cannot test live sync.
+Open the new icon. In Settings, wait for **Offline ready**, then choose **Email me a sign-in link**.
 
 Request a sign-in email from the app you will score with. If an iPhone magic link opens Safari instead of the installed app, enter the email code in the installed app. This needs `{{ .Token }}` in the Supabase email template. Keep each scorer's work in the same installed app/browser.
 

@@ -6,10 +6,13 @@ import { createRequire } from "node:module";
 export function checkConfig(env) {
   const url = env.EXPO_PUBLIC_SUPABASE_URL ?? "";
   const key = env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
-  if (!url && !key) return "demo";
+  if (env.EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES === "1" && env.VERCEL)
+    throw Error("Local browser test fixtures cannot be enabled on Vercel.");
+  if (!url && !key && env.EXPO_PUBLIC_PITCHSIDE_TEST_FIXTURES === "1")
+    return "test";
   if (!url || !key)
     throw Error(
-      "Set both EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, or remove both for local demo mode.",
+      "Set both EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY to build Pitchside.",
     );
   if (url !== url.trim() || key !== key.trim())
     throw Error(
@@ -66,7 +69,7 @@ if (
     console.log(
       mode === "cloud"
         ? "Supabase public configuration present. Live schema, sign-in and sync still require verification."
-        : "LOCAL DEMO build: Supabase is not configured; no cloud sync is available.",
+        : "Local browser test fixtures enabled.",
     );
   } catch (error) {
     console.error("Pitchside configuration: " + error.message);
