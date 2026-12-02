@@ -22,6 +22,7 @@ import {
   Sheet,
 } from "../../src/components/ui";
 import { ResultCard } from "../../src/components/result-card";
+import { MatchGallery } from "../../src/components/media";
 import { Scoreboard, EventRow } from "../../src/components/match";
 import { useData, useApp, canEdit, dispatch } from "../../src/state/store";
 import {
@@ -100,6 +101,7 @@ export default function Report() {
           : `2 × ${m.duration_minutes} min`}
       </Label>
       <Scoreboard data={d} match={m} />
+      <MatchGallery tournament={m.tournament_id} match={m.id} />
       {potm && (
         <Card>
           <Label color={C.amber}>Player of the Match</Label>

@@ -18,6 +18,15 @@ run('postgres',f"create database {db} template template0 encoding 'UTF8'")
 try:
     q=lambda s,**kw:run(db,s,**kw)
     q("create schema auth;create table auth.users(id uuid primary key,email text);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;grant usage on schema auth to authenticated,anon;")
+    # Minimal Storage catalogue for exercising the production RLS predicates.
+    q("""
+        create schema storage;
+        create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+        create table storage.objects(bucket_id text,name text,created_at timestamptz default now(),updated_at timestamptz default now(),primary key(bucket_id,name));
+        alter table storage.objects enable row level security;
+        grant usage on schema storage to authenticated,anon;
+        grant select,insert,update,delete on storage.objects to authenticated,anon;
+    """)
     for f in sorted((ROOT/'supabase/migrations').glob('*.sql')):run(db,file=f)
     ids=[str(uuid.uuid4()) for _ in range(14)]
     owner,other,scorer,t1,t2,a,b,c,p1,p2,p3,m,e1,e2=ids
@@ -32,6 +41,47 @@ try:
     for id,name,t,user in [(a,'Home',t1,owner),(b,'Away',t1,owner),(c,'Foreign',t2,other)]:op('team.save',dict(id=id,name=name,short_code=name[:3]),t,user)
     for id,team,position in [(p1,a,'FW'),(p2,b,'DF'),(p3,c,'GK')]:op('player.save',dict(id=id,team_id=team,name='Local player',position=position)) if team!=c else op('player.save',dict(id=id,team_id=team,name='Foreign player',position=position),t2,other)
     op('match.save',dict(id=m,home_team_id=a,away_team_id=b,kickoff_at='2026-12-01T14:00:00Z'))
+    op('team.save',dict(id=a,name='Home',short_code='HOM',slogan='  One team  '))
+    op('team.save',dict(id=a,name='Home',short_code='HOM'))
+    assert q(f"select slogan from public.teams where id='{a}'")=='One team'
+    op('team.save',dict(id=a,name='Home',short_code='HOM',slogan='x'*101),fail=True)
+    op('team.save',dict(id=a,name='Home',short_code='HOM',slogan=None))
+    assert q(f"select slogan is null from public.teams where id='{a}'")=='t'
+    squad=[dict(id=str(uuid.uuid4()),name=f'Player {n}') for n in range(1,16)]
+    batch=dict(id=a,players=squad)
+    batch_id=str(uuid.uuid4())
+    op('squad.add',batch,oid=batch_id)
+    assert json.loads(op('squad.add',batch,oid=batch_id))['duplicate']
+    assert q(f"select count(*) from public.players where team_id='{a}'")=='16'
+    op('squad.add',dict(id=c,players=squad),fail=True)
+    op('squad.add',dict(id=a,players=[dict(id=str(uuid.uuid4()),name='Valid'),dict(id=str(uuid.uuid4()),name=' ')]),fail=True)
+    assert q(f"select count(*) from public.players where team_id='{a}'")=='16'
+    print('PASS: team slogans preserve old writes; 15-player registration is atomic and idempotent')
+
+    def insert_image(path):
+        return f"insert into storage.objects(bucket_id,name) values('pitchside-media','{path}')"
+    crest=f'{t1}/crest/{a}/crest.png'
+    portrait=f'{t1}/player/{p1}/photo.jpg'
+    photos=[f'{t1}/match/{m}/{uuid.uuid4()}.jpg' for _ in range(7)]
+    auth(insert_image(crest),user=scorer,fail=True)
+    q('set role anon;'+insert_image(crest),fail=True)
+    auth(insert_image(f'{t2}/crest/{c}/crest.png'),fail=True)
+    auth(insert_image(f'{t1}/player/{p3}/photo.jpg'),fail=True)
+    auth(insert_image(f'{t1}/crest/{a}/invalid.svg'),fail=True)
+    auth(insert_image('invalid/crest/path/crest.png'),fail=True)
+    for path in [crest,portrait,*photos]:
+        auth(insert_image(path))
+    auth(insert_image(crest)+" on conflict(bucket_id,name) do update set updated_at=clock_timestamp()")
+    assert q(f"set role anon;select count(*) from public.read_pitchside_media('{t1}','match','{m}')")=='7'
+    assert q(f"set role anon;select count(*) from public.read_pitchside_media('{t2}','match','{m}')")=='0'
+    assert q(f"set role anon;select path from public.read_pitchside_media('{t1}','crest')")==crest
+    assert q(f"set role anon;select path from public.read_pitchside_media('{t1}','player','{p1}')")==portrait
+    auth(f"update storage.objects set name='{t2}/crest/{c}/crest.png' where name='{crest}'",fail=True)
+    auth(f"delete from storage.objects where name='{portrait}'",user=scorer)
+    assert q(f"select count(*) from storage.objects where name='{portrait}'")=='1'
+    auth(f"delete from storage.objects where name='{portrait}'")
+    assert q(f"select count(*) from storage.objects where name='{portrait}'")=='0'
+    print('PASS: public gallery metadata, scoped admin uploads, crest replacement and photo removal')
     payload=dict(id=e1,match_id=m,team_id=a,type='goal',minute=10,player_id=p1)
     oid=str(uuid.uuid4());op('event.add',payload,oid=oid,user=scorer)
     assert json.loads(op('event.add',payload,oid=oid,user=scorer))['duplicate']

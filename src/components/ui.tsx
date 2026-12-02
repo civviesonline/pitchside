@@ -11,6 +11,7 @@ import {
   AppState,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from "react-native";
 import {
   SafeAreaView,
@@ -23,6 +24,7 @@ import { router } from "expo-router";
 import { C, F } from "../lib/theme";
 import { useApp, actor } from "../state/store";
 import type { Team } from "../domain/types";
+import { mediaUrl, useMedia } from "../lib/media";
 
 export function Label({
   children,
@@ -164,6 +166,7 @@ export function Input({
   placeholder,
   keyboardType,
   multiline = false,
+  maxLength,
 }: {
   label: string;
   value: string;
@@ -171,6 +174,7 @@ export function Input({
   placeholder?: string;
   keyboardType?: "default" | "numeric" | "email-address";
   multiline?: boolean;
+  maxLength?: number;
 }) {
   return (
     <View style={{ gap: 7 }}>
@@ -183,6 +187,7 @@ export function Input({
         placeholderTextColor={C.muted}
         keyboardType={keyboardType}
         multiline={multiline}
+        maxLength={maxLength}
         autoCapitalize={keyboardType === "email-address" ? "none" : "sentences"}
         style={[
           styles.input,
@@ -193,6 +198,14 @@ export function Input({
   );
 }
 export function Crest({ team, size = 42 }: { team?: Team; size?: number }) {
+  const { data } = useMedia(team?.tournament_id ?? "", "crest");
+  const item =
+    team &&
+    data?.find(
+      (row) => row.path === `${team.tournament_id}/crest/${team.id}/crest.png`,
+    );
+  const url = item && mediaUrl(item);
+  const [failedUrl, setFailedUrl] = useState<string>();
   return (
     <View
       style={{
@@ -202,13 +215,24 @@ export function Crest({ team, size = 42 }: { team?: Team; size?: number }) {
         backgroundColor: team?.crest_color ?? C.raised,
         alignItems: "center",
         justifyContent: "center",
+        overflow: "hidden",
       }}
     >
-      <Text
-        style={{ fontFamily: F.bold, color: "#FFFFFF", fontSize: size / 3 }}
-      >
-        {team?.short_code ?? "—"}
-      </Text>
+      {url && failedUrl !== url ? (
+        <Image
+          source={{ uri: url }}
+          accessibilityLabel={`${team?.name} crest`}
+          onError={() => setFailedUrl(url)}
+          resizeMode="contain"
+          style={{ width: size - 4, height: size - 4 }}
+        />
+      ) : (
+        <Text
+          style={{ fontFamily: F.bold, color: "#FFFFFF", fontSize: size / 3 }}
+        >
+          {team?.short_code ?? "—"}
+        </Text>
+      )}
     </View>
   );
 }
@@ -286,11 +310,13 @@ export function Sheet({
   title,
   onClose,
   children,
+  footer,
 }: {
   visible: boolean;
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  footer?: React.ReactNode;
 }) {
   const inset = useSafeAreaInsets();
   const y = useRef(new Animated.Value(50)).current;
@@ -342,6 +368,7 @@ export function Sheet({
           >
             {children}
           </ScrollView>
+          {footer}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

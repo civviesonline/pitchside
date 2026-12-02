@@ -64,6 +64,10 @@ Create/sign in the intended owner first. In SQL Editor, run `set pitchside.seed_
 - Standings use finished matches: win 3, draw 1, then GD and goals scored. SQL views are canonical; pending local operations use equivalent projections.
 - Awards suggest 4-3-3 weekly/tournament teams using goal 3, assist 2, POTM 3 and GK/DF clean sheet 2. Scorers can swap players and publish. Unpublished suggestions are clearly labelled.
 
+Register a squad from its team page. The form has 15 name slots, and the paste option accepts up to 50 names per submission. Team slogans appear below the team name. Tournament admins can upload a crest from the team page, a portrait from a saved player's profile, and up to 12 photos at a time from a finished match report. Viewers can swipe through the published photos or use Previous and Next. Media uploads require a connection and appear on public profiles and reports. The app resizes images before uploading.
+
+Existing Pitchside projects need [the squad and media migration](supabase/migrations/202612020001_squad_media.sql) before deploying this app version. For new projects, the combined setup includes this migration.
+
 ## Offline and update guarantees
 
 The production build precaches only public HTML, scripts, styles, icons and fonts. **No Supabase API, RPC response, sign-in URL or authentication session is stored in the service-worker cache.** Cached HTML cannot approve a server mutation. Without a connection, actions remain pending until an authenticated idempotent RPC receipt confirms them.

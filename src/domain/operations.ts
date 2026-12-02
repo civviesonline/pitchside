@@ -32,6 +32,31 @@ export function applyLocal(data: Snapshot, op: Operation): Snapshot {
     case "player.save":
       d.players = upsert(d.players, p as unknown as Player);
       break;
+    case "squad.add": {
+      const existing = new Set(d.players.map((player) => player.id));
+      const entries = (p.players as Pick<Player, "id" | "name">[]).filter(
+        (entry) => !existing.has(entry.id),
+      );
+      const nextOrder = d.players.reduce(
+        (next, player) =>
+          player.team_id === p.id
+            ? Math.max(next, player.sort_order + 1)
+            : next,
+        0,
+      );
+      d.players = [
+        ...d.players,
+        ...entries.map((entry, index) => ({
+          ...entry,
+          team_id: p.id,
+          shirt_number: null,
+          position: null,
+          is_captain: false,
+          sort_order: nextOrder + index,
+        })),
+      ];
+      break;
+    }
     case "match.save":
       d.matches = upsert(d.matches, {
         status: "scheduled",

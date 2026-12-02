@@ -23,6 +23,7 @@ import {
 import { playerStats, score, teamFor } from "../../src/domain/football";
 import type { Position } from "../../src/domain/types";
 import { attempt } from "../../src/lib/actions";
+import { PlayerPhoto } from "../../src/components/media";
 export default function PlayerProfile() {
   const { id, team } = useLocalSearchParams<{ id: string; team?: string }>(),
     d = useData(),
@@ -50,6 +51,13 @@ export default function PlayerProfile() {
         label={teamFor(d, player?.team_id ?? team ?? "")?.name ?? "Teams"}
       />
       <Title>{id === "new" ? "Add player" : player?.name}</Title>
+      {player && !edit && (
+        <PlayerPhoto
+          tournament={d.tournament.id}
+          player={player.id}
+          name={player.name}
+        />
+      )}
       {st && !edit && (
         <>
           <Body muted>

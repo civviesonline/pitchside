@@ -5,6 +5,7 @@ export type Team = {
   name: string;
   short_code: string;
   crest_color: string;
+  slogan?: string | null;
 };
 export type Player = {
   id: string;
@@ -113,6 +114,7 @@ export type Kind =
   | "tournament.defaults"
   | "team.save"
   | "player.save"
+  | "squad.add"
   | "match.save"
   | "match.patch"
   | "event.add"

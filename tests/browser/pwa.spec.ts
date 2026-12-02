@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
+import seed from "../../src/data/seed.json";
 async function ready(page: Page) {
   await page.goto("/");
   await page.evaluate(async () => {
@@ -39,6 +40,58 @@ async function saved(page: Page) {
       }),
   );
 }
+test("registers 15 squad names offline in one queued action and preserves the team slogan", async ({
+  page,
+  context,
+}) => {
+  const team = seed.teams[0];
+  test.setTimeout(120000);
+  await ready(page);
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page.getByRole("button", { name: "Try scorer controls" }).click();
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await page.getByRole("button", { name: "Teams and squads" }).click();
+  await page
+    .getByRole("button")
+    .filter({ has: page.getByText(team.name, { exact: true }) })
+    .click();
+  await page.getByRole("button", { name: "Edit team", exact: true }).click();
+  await page.getByLabel("Team slogan (optional)").fill("One team, one goal");
+  await page.getByRole("button", { name: "Save team", exact: true }).click();
+  await expect(
+    page.getByText("One team, one goal", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Register squad", exact: true })
+    .click();
+  for (let slot = 1; slot <= 15; slot++) {
+    await page
+      .getByLabel(`Player ${slot}`, { exact: true })
+      .fill(`Trial player ${slot}`);
+  }
+  await page
+    .getByRole("button", { name: "Add 15 players", exact: true })
+    .click();
+  await expect(
+    page.getByText("Squad · 23 players", { exact: true }),
+  ).toBeVisible();
+  const stored = await saved(page);
+  const batches = stored.ops.filter(
+    (op: { kind: string }) => op.kind === "squad.add",
+  );
+  expect(batches).toHaveLength(1);
+  expect(batches[0].payload.players).toHaveLength(15);
+  await page.reload();
+  await expect(
+    page.getByText("One team, one goal", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "View Trial player 15", exact: true }),
+  ).toBeAttached();
+});
 test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF exports", async ({
   page,
   context,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View, Pressable } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
@@ -28,6 +28,10 @@ import {
 import { standings, playerStats } from "../../src/domain/football";
 import { attempt } from "../../src/lib/actions";
 import { C } from "../../src/lib/theme";
+import { TeamCrestControls } from "../../src/components/media";
+
+const emptySlots = () => Array.from({ length: 15 }, () => "");
+
 export default function Squad() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     d = useData(),
@@ -35,11 +39,16 @@ export default function Squad() {
   useApp((s) => s.role);
   useApp((s) => s.demoScorer);
   const [edit, setEdit] = useState(false),
+    [register, setRegister] = useState(false),
     [paste, setPaste] = useState(false),
+    [slots, setSlots] = useState(emptySlots),
     [names, setNames] = useState(""),
+    [saving, setSaving] = useState(false),
     [name, setName] = useState(team?.name ?? ""),
     [code, setCode] = useState(team?.short_code ?? ""),
-    [color, setColor] = useState(team?.crest_color ?? "#327561");
+    [color, setColor] = useState(team?.crest_color ?? "#327561"),
+    [slogan, setSlogan] = useState(team?.slogan ?? "");
+  const savingRef = useRef(false);
   if (!team)
     return (
       <Page>
@@ -61,6 +70,34 @@ export default function Squad() {
       await dispatch("player.save", { ...a, sort_order: b.sort_order });
       await dispatch("player.save", { ...b, sort_order: a.sort_order });
     });
+  const entries = (paste ? names.split(/\r?\n/) : slots)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const saveSquad = () =>
+    attempt(async () => {
+      if (savingRef.current) return;
+      if (
+        !entries.length ||
+        entries.length > 50 ||
+        entries.some((entry) => entry.length > 80)
+      )
+        throw Error("Enter 1–50 names, up to 80 characters each.");
+      savingRef.current = true;
+      setSaving(true);
+      try {
+        await dispatch("squad.add", {
+          id: team.id,
+          players: entries.map((entry) => ({ id: newId(), name: entry })),
+        });
+        setSlots(emptySlots());
+        setNames("");
+        setPaste(false);
+        setRegister(false);
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    });
   return (
     <Page>
       <Back label="Teams" />
@@ -68,11 +105,13 @@ export default function Squad() {
         <Crest team={team} size={70} />
         <View style={{ flex: 1, gap: 5 }}>
           <Title>{team.name}</Title>
+          {team.slogan && <Body>{team.slogan}</Body>}
           <Label color={C.lime}>
             {table.indexOf(standing) + 1} in the table
           </Label>
         </View>
       </View>
+      <TeamCrestControls tournament={team.tournament_id} team={team.id} />
       <View style={styles.row}>
         {[
           ["Played", standing.played],
@@ -93,6 +132,7 @@ export default function Squad() {
               setName(team.name);
               setCode(team.short_code);
               setColor(team.crest_color);
+              setSlogan(team.slogan ?? "");
               setEdit(true);
             }}
           >
@@ -109,8 +149,8 @@ export default function Squad() {
           >
             Add player
           </Button>
-          <Button secondary onPress={() => setPaste(true)}>
-            Paste names
+          <Button secondary onPress={() => setRegister(true)}>
+            Register squad
           </Button>
         </View>
       )}
@@ -169,6 +209,12 @@ export default function Squad() {
       <Sheet title="Edit team" visible={edit} onClose={() => setEdit(false)}>
         <Input label="Team name" value={name} onChangeText={setName} />
         <Input label="Short code" value={code} onChangeText={setCode} />
+        <Input
+          label="Team slogan (optional)"
+          value={slogan}
+          onChangeText={setSlogan}
+          maxLength={100}
+        />
         <Label>Team colour</Label>
         <View style={styles.wrap}>
           {[
@@ -199,6 +245,7 @@ export default function Squad() {
                 name: name.trim(),
                 short_code: code.trim().toUpperCase(),
                 crest_color: color,
+                slogan: slogan.trim() || null,
               });
               setEdit(false);
             })
@@ -208,49 +255,51 @@ export default function Squad() {
         </Button>
       </Sheet>
       <Sheet
-        title="Import squad"
-        visible={paste}
-        onClose={() => setPaste(false)}
+        title="Register squad"
+        visible={register}
+        onClose={() => {
+          if (!savingRef.current) setRegister(false);
+        }}
+        footer={
+          <Button disabled={saving || !entries.length} onPress={saveSquad}>
+            {saving
+              ? "Saving squad…"
+              : `Add ${entries.length} ${entries.length === 1 ? "player" : "players"}`}
+          </Button>
+        }
       >
         <Body muted>
-          One name per line. Shirt numbers and positions can be added later.
+          {paste
+            ? "Paste one name per line, up to 50 players."
+            : "Enter up to 15 names. Skip empty slots and add shirt numbers and positions later."}
         </Body>
-        <Input
-          multiline
-          label="Player names"
-          value={names}
-          onChangeText={setNames}
-        />
-        <Button
-          onPress={() =>
-            attempt(async () => {
-              const rows = names
-                .split(/\r?\n/)
-                .map((n) => n.trim())
-                .filter(Boolean);
-              if (
-                !rows.length ||
-                rows.length > 50 ||
-                rows.some((n) => n.length > 80)
-              )
-                throw Error("Paste 1–50 names, up to 80 characters each");
-              for (let i = 0; i < rows.length; i++)
-                await dispatch("player.save", {
-                  id: newId(),
-                  team_id: id,
-                  name: rows[i],
-                  shirt_number: null,
-                  position: null,
-                  is_captain: false,
-                  sort_order: squad.length + i,
-                });
-              setNames("");
-              setPaste(false);
-            })
-          }
-        >
-          Add {names.split(/\r?\n/).filter((n) => n.trim()).length} players
+        <Button secondary disabled={saving} onPress={() => setPaste(!paste)}>
+          {paste ? "Enter names individually" : "Paste a list of names"}
         </Button>
+        {paste ? (
+          <Input
+            multiline
+            label="Player names"
+            value={names}
+            onChangeText={setNames}
+          />
+        ) : (
+          slots.map((value, slot) => (
+            <Input
+              key={slot}
+              label={`Player ${slot + 1}`}
+              value={value}
+              maxLength={80}
+              onChangeText={(next) =>
+                setSlots((current) =>
+                  current.map((entry, index) =>
+                    index === slot ? next : entry,
+                  ),
+                )
+              }
+            />
+          ))
+        )}
       </Sheet>
     </Page>
   );
