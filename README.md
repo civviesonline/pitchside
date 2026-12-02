@@ -6,7 +6,7 @@ Expo Router + React Native Web + TypeScript provide the existing dark green/lime
 
 ## Install on a phone
 
-Live app: **https://pitchside-five-weld.vercel.app/**. Sign-in and installation help: **https://pitchside-five-weld.vercel.app/settings**.
+Live app: **https://pitchside-matchday.vercel.app/**. Sign-in and installation help: **https://pitchside-matchday.vercel.app/settings**.
 
 Use the published **HTTPS** link. One complete online visit is required to download the offline app shell.
 

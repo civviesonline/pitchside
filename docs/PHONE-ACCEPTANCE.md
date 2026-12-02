@@ -1,8 +1,8 @@
 # Phone acceptance
 
-App: https://pitchside-five-weld.vercel.app/
+App: https://pitchside-matchday.vercel.app/
 
-Settings: https://pitchside-five-weld.vercel.app/settings
+Settings: https://pitchside-matchday.vercel.app/settings
 
 Use a separate test tournament and test fixture. Do not log test goals against a real competition.
 
