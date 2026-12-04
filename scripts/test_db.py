@@ -34,6 +34,26 @@ try:
     def auth(sql,user=owner,fail=False):return q(f"set role authenticated;set request.jwt.claim.sub='{user}';"+sql,fail=fail)
     auth(f"select public.create_tournament('{t1}','Local test','2026')")
     auth(f"select public.create_tournament('{t2}','Other tournament','2026')",other)
+    sunday, sunday_match = (str(uuid.uuid4()) for _ in range(2))
+    sunday_setup = dict(name="Sunday football", pitch="Pitch 2", format="single",
+                        duration_minutes=40, halftime_minutes=0,
+                        home_name="Team A", away_name="Team B",
+                        home_players=["Alex", "Bea"], away_players=["Cam"])
+    def sunday_call(setup):
+        body = json.dumps(setup).replace("'", "''")
+        return f"select public.create_sunday_match('{sunday}','{sunday_match}','{body}'::jsonb)"
+    q("set role anon;" + sunday_call(sunday_setup), fail=True)
+    auth(sunday_call(dict(sunday_setup, home_players=[" "])), fail=True)
+    assert q(f"select count(*) from public.tournaments where id='{sunday}'") == "0"
+    sunday_data = json.loads(auth(sunday_call(sunday_setup)))
+    assert sunday_data["tournament"]["is_sunday_match"]
+    assert [m["id"] for m in sunday_data["matches"]] == [sunday_match]
+    assert sunday_data["matches"][0]["duration_minutes"] == 40
+    assert sorted(p["name"] for p in sunday_data["players"]) == ["Alex", "Bea", "Cam"]
+    assert len(json.loads(auth(sunday_call(sunday_setup)))["players"]) == 3
+    auth(sunday_call(sunday_setup), user=other, fail=True)
+    assert q(f"select count(*) from public.matches where tournament_id='{t1}'") == "0"
+    print("PASS: standalone match creates assigned rosters atomically and retries once")
     auth(f"select public.assign_scorer('{t1}','{scorer}','scorer')")
     def op(kind,payload,t=t1,user=owner,oid=None,fail=False):
         oid=oid or str(uuid.uuid4());body=json.dumps(payload).replace("'","''")
@@ -88,6 +108,19 @@ try:
     assert q(f"select count(*) from public.match_events where id='{e1}'")=='1'
     op('event.add',{**payload,'minute':12},oid=oid,user=scorer,fail=True)
     op('event.add',{**payload,'id':e2,'team_id':b,'player_id':p2,'is_own_goal':True})
+    op('match.patch',dict(id=m,status='live'))
+    rename = f"select public.rename_tournament('{t1}', E' \t Boxing Day Cup \n ')"
+    q("set role anon;" + rename, fail=True)
+    auth(rename, user=scorer, fail=True)
+    auth(rename, user=other, fail=True)
+    auth(f"select public.rename_tournament('{t1}', '   ')", fail=True)
+    auth(f"select public.rename_tournament('{t1}', repeat('a', 101))", fail=True)
+    assert auth(rename) == 'Boxing Day Cup'
+    renamed = json.loads(q(f"set role anon;select public.read_tournament('{t1}')"))
+    assert renamed['tournament']['id'] == t1 and renamed['tournament']['name'] == 'Boxing Day Cup'
+    assert [(match['id'], match['status'], match['home_score']) for match in renamed['matches']] == [(m, 'live', 2)]
+    assert q(f"select name from public.tournaments where id='{t2}'") == 'Other tournament'
+    print('PASS: admin renames an ongoing tournament while preserving its live match and score')
     op('match.patch',dict(id=m,status='finished',timer_state='ended',period=3))
     assert q(f"select home_score||':'||away_score from public.matches_v where id='{m}'")=='2:0'
     assert q(f"select points from public.standings_v where team_id='{a}'")=='3'

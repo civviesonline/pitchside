@@ -6,11 +6,17 @@ export const mediaBatchSize = 12;
 export type MediaKind = "crest" | "player" | "match";
 export type MediaItem = { path: string; updated_at: string };
 
-export function useMedia(tournament: string, kind: MediaKind, entity?: string) {
+export function useMedia(
+  tournament: string,
+  kind: MediaKind,
+  entity?: string,
+  live = false,
+) {
   return useQuery({
     queryKey: ["media", tournament, kind, entity ?? null],
     enabled: Boolean(supabase && tournament && (entity || kind === "crest")),
     staleTime: 60_000,
+    refetchInterval: live ? 15_000 : false,
     queryFn: async () => {
       const { data, error } = await supabase!.rpc("read_pitchside_media", {
         p_tournament: tournament,

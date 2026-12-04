@@ -16,6 +16,7 @@ import {
   Label,
   Body,
   Card,
+  Chip,
   Button,
   Input,
   styles,
@@ -23,10 +24,21 @@ import {
 } from "../../src/components/ui";
 import { ResultCard } from "../../src/components/result-card";
 import { MatchGallery } from "../../src/components/media";
+import { TournamentShare } from "../../src/components/tournament-share";
+import { matchShare } from "../../src/lib/tournament-share";
+import { useMatchTournament } from "../../src/lib/match-tournament";
+import { mediaUrl, useMedia } from "../../src/lib/media";
 import { Scoreboard, EventRow } from "../../src/components/match";
-import { useData, useApp, canEdit, dispatch } from "../../src/state/store";
+import {
+  useData,
+  useApp,
+  canEdit,
+  dispatch,
+  newId,
+} from "../../src/state/store";
 import {
   score,
+  eligible,
   playerName,
   teamFor,
   standings,
@@ -38,14 +50,17 @@ export default function Report() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     d = useData(),
     m = d.matches.find((m) => m.id === id);
+  const shared = useMatchTournament(id, Boolean(m));
   useApp((s) => s.role);
   useApp((s) => s.demoScorer);
   const { width } = useWindowDimensions(),
     scale = Math.min(1, (width - 40) / 360);
+  const gallery = useMedia(m?.tournament_id ?? "", "match", m?.id);
   const ref = useRef<ElementRef<typeof View>>(null),
     [note, setNote] = useState(m?.report_note ?? ""),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
+    [pickPotm, setPickPotm] = useState(false),
     [imageFile, setImageFile] = useState<File | null>(null),
     [pdfFile, setPdfFile] = useState<File | null>(null);
   const content = m ? reportText(d, m) : "";
@@ -57,7 +72,10 @@ export default function Report() {
     return (
       <Page>
         <Back />
-        <Title>Report unavailable</Title>
+        <Title>
+          {shared.loading ? "Opening report…" : "Report unavailable"}
+        </Title>
+        {!shared.loading && shared.error && <Body muted>{shared.error}</Body>}
       </Page>
     );
   if (m.status !== "finished")
@@ -79,7 +97,45 @@ export default function Report() {
     s = score(m, d.events),
     potm = d.potm.find((v) => v.match_id === id),
     goals = events.filter((e) => e.type === "goal"),
-    table = standings(d);
+    table = d.tournament.is_sunday_match ? [] : standings(d);
+  const teams = [m.home_team_id, m.away_team_id];
+  const roster = (team: string) => {
+    const lines = d.lineups.filter(
+      (line) => line.match_id === m.id && line.team_id === team,
+    );
+    return lines.length
+      ? lines.map(
+          (line) =>
+            `${playerName(d, line.player_id)} (${line.role}${line.is_captain ? ", C" : ""})`,
+        )
+      : d.players
+          .filter((player) => player.team_id === team)
+          .sort((a, b) => a.sort_order - b.sort_order)
+          .map((player) => player.name);
+  };
+  const cards = events.filter(
+    (event) => event.type === "yellow" || event.type === "red",
+  ).length;
+  const substitutions = events.filter((event) => event.type === "sub").length;
+  const players = eligible(d, m);
+  const exportReport = (withPhotos = false) =>
+    attempt(async () => {
+      setBusy(true);
+      try {
+        const lineups = teams
+          .map(
+            (team) =>
+              `${teamFor(d, team)?.name}: ${roster(team).join(", ") || "No players registered"}`,
+          )
+          .join("\n");
+        const photos = withPhotos ? (gallery.data ?? []).map(mediaUrl) : [];
+        setPdfFile(
+          await createPdf(content + "\n\nLineups\n" + lineups, photos),
+        );
+      } finally {
+        setBusy(false);
+      }
+    });
   const image = () =>
     attempt(async () => {
       setBusy(true);
@@ -94,6 +150,7 @@ export default function Report() {
     <Page>
       <Back />
       <Title>Match report</Title>
+      <Label>{d.tournament.name}</Label>
       <Label>
         {new Date(m.kickoff_at).toLocaleDateString()} · {m.pitch} ·{" "}
         {m.format === "single"
@@ -101,7 +158,28 @@ export default function Report() {
           : `2 × ${m.duration_minutes} min`}
       </Label>
       <Scoreboard data={d} match={m} />
-      <MatchGallery tournament={m.tournament_id} match={m.id} />
+      <TournamentShare
+        label="Share match result"
+        card={matchShare(d, m)}
+        imageFor={(status) => resultImage(d, m, status)}
+      />
+      <Card>
+        <Label>Full-time summary</Label>
+        <Body>
+          {s.home === s.away
+            ? "Draw"
+            : `${teamFor(d, s.home > s.away ? m.home_team_id : m.away_team_id)?.name} win`}
+        </Body>
+        <Body muted>
+          {s.home + s.away} goals · {cards} cards · {substitutions}{" "}
+          substitutions
+        </Body>
+        {canEdit() && players.length > 0 && (
+          <Button secondary onPress={() => setPickPotm(true)}>
+            {potm ? "Change Player of the Match" : "Pick Player of the Match"}
+          </Button>
+        )}
+      </Card>
       {potm && (
         <Card>
           <Label color={C.amber}>Player of the Match</Label>
@@ -113,6 +191,7 @@ export default function Report() {
           </Body>
         </Card>
       )}
+      <MatchGallery tournament={m.tournament_id} match={m.id} />
       {[m.home_team_id, m.away_team_id].map((team) => (
         <Card key={team}>
           <Label>{teamFor(d, team)?.name} · goals & assists</Label>
@@ -164,13 +243,7 @@ export default function Report() {
           <View key={t} style={{ gap: 6 }}>
             <Body>{teamFor(d, t)?.name}</Body>
             <Body muted>
-              {d.lineups
-                .filter((l) => l.match_id === id && l.team_id === t)
-                .map(
-                  (l) =>
-                    `${playerName(d, l.player_id)} (${l.role}${l.is_captain ? ", C" : ""})`,
-                )
-                .join(" · ") || "Lineup skipped · full squad available"}
+              {roster(t).join(" · ") || "No players registered"}
             </Body>
           </View>
         ))}
@@ -178,23 +251,25 @@ export default function Report() {
           View on pitch
         </Button>
       </Card>
-      <Card>
-        <Label>Standings impact</Label>
-        {[m.home_team_id, m.away_team_id].map((t, i) => {
-          const us = i ? s.away : s.home,
-            them = i ? s.home : s.away;
-          const standing = table.find((x) => x.id === t)!;
-          return (
-            <View key={t} style={styles.row}>
-              <Body>{teamFor(d, t)?.name}</Body>
-              <Body>
-                +{us > them ? 3 : us === them ? 1 : 0} pts · now{" "}
-                {table.indexOf(standing) + 1}
-              </Body>
-            </View>
-          );
-        })}
-      </Card>
+      {!d.tournament.is_sunday_match && (
+        <Card>
+          <Label>Standings impact</Label>
+          {[m.home_team_id, m.away_team_id].map((t, i) => {
+            const us = i ? s.away : s.home,
+              them = i ? s.home : s.away;
+            const standing = table.find((x) => x.id === t)!;
+            return (
+              <View key={t} style={styles.row}>
+                <Body>{teamFor(d, t)?.name}</Body>
+                <Body>
+                  +{us > them ? 3 : us === them ? 1 : 0} pts · now{" "}
+                  {table.indexOf(standing) + 1}
+                </Body>
+              </View>
+            );
+          })}
+        </Card>
+      )}
       {canEdit() ? (
         <Card>
           <Input
@@ -217,7 +292,7 @@ export default function Report() {
             Save note
           </Button>
           <Button secondary onPress={() => router.push(`/match/${m.id}`)}>
-            Correct events or Player of the Match
+            Correct match events
           </Button>
         </Card>
       ) : m.report_note ? (
@@ -281,32 +356,45 @@ export default function Report() {
         <Button
           secondary
           style={{ flex: 1 }}
-          onPress={() =>
-            attempt(async () => {
-              const lineups = [m.home_team_id, m.away_team_id]
-                .map(
-                  (t) =>
-                    `${teamFor(d, t)?.name}: ${
-                      d.lineups
-                        .filter((l) => l.match_id === m.id && l.team_id === t)
-                        .map(
-                          (l) =>
-                            `${playerName(d, l.player_id)} (${l.role}${l.is_captain ? ", C" : ""})`,
-                        )
-                        .join(", ") || "Full squad"
-                    }`,
-                )
-                .join("\n");
-              setPdfFile(
-                await createPdf(reportText(d, m) + "\n\nLineups\n" + lineups),
-              );
-            })
-          }
+          disabled={busy}
+          onPress={() => exportReport()}
         >
           Export PDF
         </Button>
       </View>
+      {Boolean(gallery.data?.length) && (
+        <Button secondary disabled={busy} onPress={() => exportReport(true)}>
+          Export photo book PDF · include match photos
+        </Button>
+      )}
       {message !== "" && <Body>{message}</Body>}
+      <Sheet
+        title="Player of the Match"
+        visible={pickPotm}
+        onClose={() => setPickPotm(false)}
+      >
+        <View style={styles.wrap}>
+          {players.map((player) => (
+            <Chip
+              key={player.id}
+              amber
+              selected={potm?.player_id === player.id}
+              onPress={() =>
+                attempt(async () => {
+                  await dispatch("potm.save", {
+                    id: newId(),
+                    match_id: m.id,
+                    player_id: player.id,
+                  });
+                  setPickPotm(false);
+                })
+              }
+            >
+              {player.name}
+            </Chip>
+          ))}
+        </View>
+      </Sheet>
       <Sheet
         visible={Boolean(pdfFile)}
         title="Your PDF is ready"

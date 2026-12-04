@@ -14,6 +14,9 @@ import {
   styles,
 } from "../../src/components/ui";
 import { Scoreboard, Fixture, EventRow } from "../../src/components/match";
+import { TournamentShare } from "../../src/components/tournament-share";
+import { TournamentPicker } from "../../src/components/tournament-picker";
+import { fixturesShare } from "../../src/lib/tournament-share";
 import { useData, useApp, canEdit } from "../../src/state/store";
 export default function Matches() {
   const d = useData();
@@ -32,10 +35,9 @@ export default function Matches() {
     <Page>
       <View style={styles.row}>
         <View style={{ flex: 1, gap: 6 }}>
-          <Label>
-            {d.tournament.name} · {d.tournament.season}
-          </Label>
-          <Title>Matchday</Title>
+          {d.tournament.id !== "" && <Label>Matchday</Label>}
+          <Title>{d.tournament.id ? d.tournament.name : "Matchday"}</Title>
+          {d.tournament.season !== "" && <Label>{d.tournament.season}</Label>}
         </View>
         <IconButton
           icon={Users}
@@ -48,6 +50,7 @@ export default function Matches() {
           onPress={() => router.push("/settings")}
         />
       </View>
+      <TournamentPicker />
       {live.map((m) => (
         <View key={m.id} style={{ gap: 12 }}>
           <Scoreboard data={d} match={m} />
@@ -56,6 +59,9 @@ export default function Matches() {
           </Button>
         </View>
       ))}
+      <Button secondary onPress={() => router.push("/sunday")}>
+        Set up a Sunday match
+      </Button>
       {!d.matches.length && (
         <Card>
           <Title>Your next match starts here.</Title>
@@ -74,13 +80,20 @@ export default function Matches() {
       )}
       {later.length > 0 && (
         <>
-          <Label>Later today & upcoming</Label>
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            <Label>Later today & upcoming</Label>
+            <TournamentShare
+              compact
+              label="Share upcoming fixtures"
+              card={fixturesShare(d, later)}
+            />
+          </View>
           {later.map((m) => (
             <Fixture key={m.id} data={d} match={m} />
           ))}
         </>
       )}
-      {canEdit() && (
+      {canEdit() && !d.tournament.is_sunday_match && (
         <Button secondary onPress={() => router.push("/fixture")}>
           Create fixture
         </Button>

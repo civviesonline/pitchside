@@ -87,6 +87,7 @@ export type Audit = {
 };
 export type Tournament = {
   id: string;
+  is_sunday_match?: boolean;
   name: string;
   season: string;
   default_format: "two_halves" | "single";
@@ -106,6 +107,8 @@ export type Snapshot = {
   serverStandings?: {
     team_id: string;
     played: number;
+    goals_for?: number;
+    goals_against?: number;
     goal_difference: number;
     points: number;
   }[];

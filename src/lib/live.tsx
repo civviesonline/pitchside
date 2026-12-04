@@ -145,12 +145,13 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       .order("created_at")
       .limit(1)
       .then(({ data, error }) => {
+        if (useApp.getState().base.tournament.id) return;
         if (error) useApp.setState({ error: error.message });
         else if (data?.[0])
-          void queue.replaceBase({
-            ...useApp.getState().base,
-            tournament: data[0],
-          });
+          void queue.replaceBase(
+            { ...useApp.getState().base, tournament: data[0] },
+            () => !useApp.getState().base.tournament.id,
+          );
         else
           useApp.setState({ error: "Host your first tournament in Settings." });
       });
@@ -165,6 +166,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         p_id: id,
       });
       const end = Date.now();
+      if (useApp.getState().base.tournament.id !== id) return data;
       if (error) {
         useApp.setState({ error: error.message });
         throw error;
@@ -196,6 +198,21 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       );
     };
     let channel = supabase.channel("pitchside-" + id);
+    if (id) {
+      channel = channel.on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "tournaments",
+          filter: `id=eq.${id}`,
+        },
+        () => {
+          schedule();
+          void queryClient.invalidateQueries({ queryKey: ["tournament-list"] });
+        },
+      );
+    }
     for (const table of [
       "matches",
       "match_events",

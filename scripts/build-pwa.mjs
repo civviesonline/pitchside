@@ -14,7 +14,7 @@ async function walk(dir) {
 const files = (await walk(root))
   .filter(
     (path) =>
-      /\.(html|js|css|png|svg|ico|ttf|woff2?|webmanifest)$/.test(path) &&
+      /\.(html|js|css|png|webp|svg|ico|ttf|woff2?|webmanifest)$/.test(path) &&
       !path.endsWith("/sw.js"),
   )
   .sort();

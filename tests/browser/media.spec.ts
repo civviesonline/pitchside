@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import seed from "../../src/data/seed.json";
 
 const backend = "https://pitchside-browser-fixture.supabase.co";
@@ -8,7 +9,7 @@ const owner = {
   email: "organizer@example.invalid",
 };
 const sample = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2XkAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
   "base64",
 );
 const image = (index: number) => ({
@@ -41,6 +42,213 @@ async function signInTestAdmin(page: Page) {
     }),
   );
 }
+
+test("admin renames an ongoing tournament and its viewer sees the new name live", async ({
+  page,
+  context,
+  browser,
+  baseURL,
+}) => {
+  const renamed = "Boxing Day Cup";
+  const alternate = {
+    ...seed.tournament,
+    id: "9157462e-4700-46b2-88dc-550226e9b82e",
+    name: "Northside Shield",
+  };
+  const match = seed.matches.find((item) => item.status === "live")!;
+  const alternateMatch = {
+    ...match,
+    id: "47ebeced-3cff-4e59-9e97-f8ce138ed8cd",
+    tournament_id: alternate.id,
+  };
+  let tournament = { ...seed.tournament };
+  let notifyViewer: (() => void) | undefined;
+  async function mockBackend(session: typeof context, admin: boolean) {
+    await session.routeWebSocket(
+      "wss://pitchside-browser-fixture.supabase.co/**",
+      (socket) => {
+        socket.onMessage((raw) => {
+          if (typeof raw !== "string") return;
+          const [join, ref, topic, event, payload] = JSON.parse(raw);
+          if (event === "phx_join") {
+            const bindings = (
+              payload.config.postgres_changes as {
+                table: string;
+                filter?: string;
+              }[]
+            ).map((binding, index) => ({ ...binding, id: index + 1 }));
+            const renameBinding = bindings.find(
+              (binding) =>
+                binding.table === "tournaments" &&
+                binding.filter === `id=eq.${tournament.id}`,
+            );
+            socket.send(
+              JSON.stringify([
+                join,
+                ref,
+                topic,
+                "phx_reply",
+                { status: "ok", response: { postgres_changes: bindings } },
+              ]),
+            );
+            if (!admin && renameBinding) {
+              notifyViewer = () => {
+                socket.send(
+                  JSON.stringify([
+                    join,
+                    null,
+                    topic,
+                    "postgres_changes",
+                    {
+                      ids: [renameBinding.id],
+                      data: {
+                        schema: "public",
+                        table: "tournaments",
+                        type: "UPDATE",
+                        record: tournament,
+                        old_record: { id: tournament.id },
+                        columns: [],
+                        commit_timestamp: new Date().toISOString(),
+                      },
+                    },
+                  ]),
+                );
+              };
+            }
+          } else if (event === "heartbeat" || event === "phx_leave") {
+            socket.send(
+              JSON.stringify([
+                join,
+                ref,
+                topic,
+                "phx_reply",
+                { status: "ok", response: {} },
+              ]),
+            );
+          }
+        });
+      },
+    );
+    await session.route(`${backend}/**`, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const headers = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "*",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+      };
+      const json = (data: unknown) => route.fulfill({ headers, json: data });
+      if (request.method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      if (url.pathname === "/rest/v1/tournaments")
+        return json(
+          url.searchParams.has("limit")
+            ? [tournament]
+            : [tournament, alternate],
+        );
+      if (url.pathname === "/auth/v1/user") return json(owner);
+      if (url.pathname === "/rest/v1/matches") {
+        const id = url.searchParams.get("id");
+        if (id === `eq.${alternateMatch.id}`)
+          return json([{ tournaments: alternate }]);
+        if (seed.matches.some((item) => id === `eq.${item.id}`))
+          return json([{ tournaments: tournament }]);
+        return json([]);
+      }
+      if (url.pathname === "/rest/v1/tournament_members")
+        return json(admin ? { role: "admin" } : null);
+      if (url.pathname === "/rest/v1/rpc/read_tournament") {
+        const viewingAlternate = request.postDataJSON().p_id === alternate.id;
+        return json({
+          ...seed,
+          tournament: viewingAlternate ? alternate : tournament,
+          matches: viewingAlternate ? [alternateMatch] : seed.matches,
+          audit: [],
+          server_time: new Date().toISOString(),
+        });
+      }
+      if (url.pathname === "/rest/v1/rpc/rename_tournament" && admin) {
+        expect(request.postDataJSON()).toEqual({
+          p_tournament: seed.tournament.id,
+          p_name: renamed,
+        });
+        tournament = { ...tournament, name: renamed };
+        notifyViewer?.();
+        return json(renamed);
+      }
+      return json([]);
+    });
+  }
+
+  const viewerContext = await browser.newContext({
+    baseURL,
+    viewport: { width: 393, height: 852 },
+  });
+  try {
+    await mockBackend(context, true);
+    await mockBackend(viewerContext, false);
+    await signInTestAdmin(page);
+    const viewer = await viewerContext.newPage();
+    await viewer.goto("/settings");
+    await expect(
+      viewer.getByText(seed.tournament.name, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      viewer.getByRole("button", { name: "Rename tournament" }),
+    ).toHaveCount(0);
+
+    await viewer.goto("/");
+    await expect(
+      viewer.getByText(seed.tournament.name, { exact: true }),
+    ).toBeVisible();
+    await viewer.getByRole("button", { name: "Skip intro" }).click();
+    await viewer.getByRole("button", { name: "Follow a tournament" }).click();
+    await viewer
+      .getByRole("button", { name: `Follow ${alternate.name}` })
+      .click();
+    await expect(viewer.getByRole("dialog")).toBeHidden();
+    await expect(
+      viewer.getByText(alternate.name, { exact: true }),
+    ).toBeVisible();
+    await viewer.getByRole("button", { name: "Follow a tournament" }).click();
+    await viewer
+      .getByRole("button", { name: `Follow ${seed.tournament.name}` })
+      .click();
+    await expect(viewer.getByRole("dialog")).toBeHidden();
+    await expect(
+      viewer.getByText(seed.tournament.name, { exact: true }),
+    ).toBeVisible();
+
+    await viewer.goto(`/match/${alternateMatch.id}`);
+    await expect(
+      viewer.getByText(alternate.name, { exact: true }),
+    ).toBeVisible();
+    notifyViewer = undefined;
+    await viewer.goto(`/match/${match.id}`);
+    await expect(
+      viewer.getByText(seed.tournament.name, { exact: true }),
+    ).toBeVisible();
+    await expect.poll(() => Boolean(notifyViewer)).toBe(true);
+
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Rename tournament" }).click();
+    const name = page.getByRole("textbox", { name: "New tournament name" });
+    await expect(name).toHaveValue(seed.tournament.name);
+    await name.fill(`  ${renamed}  `);
+    await page.getByRole("button", { name: "Save tournament name" }).click();
+    await expect(page.getByText("Tournament name saved.")).toBeVisible();
+    await expect(viewer.getByText(renamed, { exact: true })).toBeVisible();
+    await expect(viewer).toHaveURL(`/match/${match.id}`);
+
+    const finished = seed.matches.find((item) => item.status === "finished")!;
+    await viewer.goto(`/report/${finished.id}`);
+    await expect(
+      viewer.getByText(renamed, { exact: true }).first(),
+    ).toBeVisible();
+  } finally {
+    await viewerContext.close();
+  }
+});
 
 test("captain submits a private squad and organizer approves the team and crest", async ({
   page,
@@ -268,7 +476,7 @@ test("captain submits a private squad and organizer approves the team and crest"
   }
 });
 
-test("uploads crests, portraits and seven match slides, and displays them to viewers", async ({
+test("uploads live match photos and carries them into the viewer gallery and photo book", async ({
   page,
   context,
   browser,
@@ -278,12 +486,13 @@ test("uploads crests, portraits and seven match slides, and displays them to vie
   const uploadRequests: { path: string; bytes: number }[] = [];
   const snapshot = {
     ...seed,
+    matches: seed.matches.map((entry) => ({ ...entry })),
     audit: [],
     server_time: new Date().toISOString(),
   };
   const team = seed.teams[0];
   const player = seed.players.find((entry) => entry.team_id === team.id)!;
-  const match = seed.matches.find((entry) => entry.status === "finished")!;
+  const match = snapshot.matches.find((entry) => entry.status === "live")!;
 
   async function routeBackend(session: typeof context) {
     await session.routeWebSocket(
@@ -305,6 +514,16 @@ test("uploads crests, portraits and seven match slides, and displays them to vie
       if (path === "/rest/v1/tournament_members")
         return json({ role: "admin" });
       if (path === "/rest/v1/rpc/read_tournament") return json(snapshot);
+      if (path === "/rest/v1/rpc/apply_operation") {
+        const operation = request.postDataJSON();
+        expect(operation.p_kind).toBe("match.patch");
+        expect(operation.p_payload).toMatchObject({
+          id: match.id,
+          status: "finished",
+        });
+        Object.assign(match, operation.p_payload);
+        return json({ id: operation.p_id });
+      }
       if (path === "/rest/v1/rpc/read_pitchside_media") {
         const args = request.postDataJSON();
         const folder = `${args.p_tournament}/${args.p_kind}/${args.p_entity ? args.p_entity + "/" : ""}`;
@@ -369,7 +588,11 @@ test("uploads crests, portraits and seven match slides, and displays them to vie
     page.getByLabel(`${player.name} portrait`, { exact: true }),
   ).toBeVisible();
 
-  await page.goto(`/report/${match.id}`);
+  await page.goto(`/match/${match.id}`);
+  await page.getByRole("button", { name: "Open live match photos" }).click();
+  await expect(
+    page.getByText("Live match photos", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Upload match photos" }),
   ).toBeEnabled();
@@ -386,6 +609,35 @@ test("uploads crests, portraits and seven match slides, and displays them to vie
   expect(uploadRequests.every(({ bytes }) => bytes > sample.byteLength)).toBe(
     true,
   );
+  await page
+    .getByRole("button", { name: "Close Live match photos", exact: true })
+    .click();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page
+    .getByRole("button", { name: "Referee whistle · end match" })
+    .click();
+  await expect(
+    page.getByText("Full-time summary", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Match photo 1 of 7", { exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", {
+      name: "Export photo book PDF · include match photos",
+    })
+    .click();
+  const download = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Download PDF", exact: true }).click();
+  const book = await download;
+  expect(book.suggestedFilename()).toBe("pitchside-photo-book.pdf");
+  expect((await readFile((await book.path())!)).toString("latin1")).toContain(
+    "Match photos | 7 of 7",
+  );
+  await page
+    .getByRole("button", { name: "Close Your PDF is ready", exact: true })
+    .click();
 
   const viewer = await browser.newContext({
     baseURL,

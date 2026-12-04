@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import Timer from "lucide-react-native/icons/timer";
-import Users from "lucide-react-native/icons/users";
-import Images from "lucide-react-native/icons/images";
+import ArrowRight from "lucide-react-native/icons/arrow-right";
+import ArrowLeft from "lucide-react-native/icons/arrow-left";
 
 const preference = "pitchside-intro-seen-v1";
 const showIntro = "pitchside:show-intro";
@@ -9,26 +8,48 @@ const showIntro = "pitchside:show-intro";
 const slides = [
   {
     id: "matchday",
-    title: "Your matchday, in one place",
+    photo: "matchday",
+    label: "Matchday",
+    title: "Every goal.",
+    accent: "Right here.",
     description:
-      "Find fixtures, follow live scores and see where your team stands.",
+      "Find your next fixture and follow the score from kickoff to full time.",
   },
   {
     id: "clock",
-    title: "Score straight from the touchline",
+    photo: "clock",
+    label: "Live scorer",
+    title: "Run the match.",
+    accent: "Own the clock.",
     description:
       "Log goals, follow the live countdown and keep scoring when the connection drops.",
   },
   {
     id: "squads",
-    title: "Get your squad together",
+    photo: "squads",
+    label: "Squads",
+    title: "Your team.",
+    accent: "Your colours.",
     description:
-      "Add players, upload team crests and keep your squad list up to date.",
+      "Build your squad, add your crest, and name five outfield players and a keeper.",
+  },
+  {
+    id: "table",
+    photo: "matchday",
+    label: "Standings & awards",
+    title: "Follow",
+    accent: "the race.",
+    description:
+      "See who's leading the league, who's scoring, and who made Team of the Week.",
   },
   {
     id: "photos",
-    title: "Relive the match",
-    description: "Browse match photos and share a result card with the team.",
+    photo: "photos",
+    label: "Match reports",
+    title: "Full time.",
+    accent: "Still buzzing.",
+    description:
+      "Browse match photos and send the result card to your group chat.",
   },
 ] as const;
 
@@ -126,7 +147,7 @@ export function LaunchIntro() {
       <div className="pitchside-intro-shell">
         <header>
           <div className="pitchside-intro-brand">
-            <img src="/icons/icon-192.png" alt="" width="32" height="32" />
+            <img src="/icons/icon-192.png" alt="" width="30" height="30" />
             Pitchside
           </div>
           <button
@@ -140,7 +161,7 @@ export function LaunchIntro() {
         <section
           className="pitchside-intro-panel"
           onPointerDown={(event) => {
-            if (event.pointerType !== "touch" || !event.isPrimary) return;
+            if (!event.isPrimary || event.button !== 0) return;
             start.current = { x: event.clientX, y: event.clientY };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
@@ -159,24 +180,42 @@ export function LaunchIntro() {
           }}
         >
           <div
+            key={slide.id}
             className={`pitchside-intro-art pitchside-intro-art-${slide.id}`}
             aria-hidden="true"
           >
-            <div className="pitchside-intro-art-symbol">
-              {slide.id === "matchday" ? (
-                <img src="/icons/icon-192.png" alt="" />
-              ) : slide.id === "clock" ? (
-                <Timer strokeWidth={1.55} color="#C8F25A" />
-              ) : slide.id === "squads" ? (
-                <Users strokeWidth={1.55} color="#C8F25A" />
-              ) : (
-                <Images strokeWidth={1.55} color="#FFB547" />
-              )}
-            </div>
+            <img
+              src={`/welcome/${slide.photo}.webp`}
+              alt=""
+              width="543"
+              height="724"
+              draggable={false}
+            />
+            {slide.id === "table" && (
+              <div className="pitchside-intro-table">
+                <div>
+                  <span>League table</span>
+                  <span>Pts</span>
+                </div>
+                <div>
+                  <strong>1 · Northside FC</strong>
+                  <b>15</b>
+                </div>
+                <div>
+                  <strong>2 · Lagos Lions</strong>
+                  <b>13</b>
+                </div>
+              </div>
+            )}
           </div>
-          <div aria-live="polite" aria-atomic="true">
+          <div
+            className="pitchside-intro-copy"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <div className="pitchside-intro-feature">{slide.label}</div>
             <h1 ref={heading} tabIndex={-1}>
-              {slide.title}
+              {slide.title} <span>{slide.accent}</span>
             </h1>
             <p>{slide.description}</p>
           </div>
@@ -187,26 +226,30 @@ export function LaunchIntro() {
               <button
                 key={item.id}
                 type="button"
-                aria-label={`Slide ${index + 1} of ${slides.length}`}
+                aria-label={`Slide ${index + 1} of ${slides.length}: ${item.label}`}
                 aria-current={index === step ? "step" : undefined}
                 onClick={() => setStep(index)}
               />
             ))}
           </nav>
           <div className="pitchside-intro-actions">
-            <button
-              type="button"
-              disabled={step === 0}
-              onClick={() => move(-1)}
-            >
-              Back
-            </button>
+            {step > 0 && (
+              <button
+                className="pitchside-intro-back"
+                type="button"
+                aria-label="Back"
+                onClick={() => move(-1)}
+              >
+                <ArrowLeft size={20} strokeWidth={2.2} color="#F2F5EE" />
+              </button>
+            )}
             <button
               type="button"
               className="pitchside-intro-primary"
               onClick={last ? finish : () => move(1)}
             >
-              {last ? "Done" : "Next"}
+              {last ? "Get started" : "Next"}
+              <ArrowRight size={20} strokeWidth={2.2} color="#0B1210" />
             </button>
           </div>
         </footer>

@@ -12,6 +12,7 @@ import {
   styles,
 } from "../../src/components/ui";
 import { Pitch } from "../../src/components/pitch";
+import { TournamentShare } from "../../src/components/tournament-share";
 import {
   useData,
   useApp,
@@ -77,9 +78,28 @@ export default function Awards() {
           const m = d.matches.find((m) => m.id === v.match_id);
           return (
             <Card key={v.id}>
-              <Label color={C.amber}>
-                Player of the Match · Week {m?.week}
-              </Label>
+              <View style={[styles.row, { justifyContent: "space-between" }]}>
+                <Label color={C.amber}>
+                  Player of the Match · Week {m?.week}
+                </Label>
+                {m && (
+                  <TournamentShare
+                    compact
+                    label="Share Player of the Match"
+                    card={{
+                      category: "Awards",
+                      title: "Player of the Match",
+                      tournament: d.tournament.name,
+                      rows: [
+                        {
+                          name: playerName(d, v.player_id),
+                          detail: `${teamFor(d, m.home_team_id)?.name} vs ${teamFor(d, m.away_team_id)?.name} · Week ${m.week}`,
+                        },
+                      ],
+                    }}
+                  />
+                )}
+              </View>
               <Title>{playerName(d, v.player_id)}</Title>
               <Body muted>
                 {m && teamFor(d, m.home_team_id)?.name} vs{" "}
@@ -184,6 +204,28 @@ export default function Awards() {
         Goal 3 · assist 2 · POTM 3 · clean sheet for GK/DF 2. Position and
         played matches guide each suggestion.
       </Body>
+      {published &&
+        !draft &&
+        published.slots.some((slot) => slot.player_id) && (
+          <TournamentShare
+            label="Share published selection"
+            card={{
+              category: "Awards",
+              title:
+                week === 0
+                  ? "Team of the Tournament"
+                  : `Team of the Week · Week ${week}`,
+              tournament: d.tournament.name,
+              note: `Formation: ${published.formation}`,
+              rows: published.slots
+                .filter((slot) => slot.player_id)
+                .map((slot) => ({
+                  name: playerName(d, slot.player_id),
+                  detail: slot.position,
+                })),
+            }}
+          />
+        )}
       {canEdit() && (
         <>
           <Button

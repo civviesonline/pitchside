@@ -18,7 +18,7 @@ export function reportText(d: Snapshot, m: Match) {
       (e) =>
         `${e.minute}′ ${e.type === "goal" ? "Goal" : e.type} · ${playerName(d, e.player_id)}${e.assist_player_id ? " · assist " + playerName(d, e.assist_player_id) : ""}${e.is_own_goal ? " (OG)" : ""}${e.is_penalty ? " (PEN)" : ""}${e.player_on_id ? " → " + playerName(d, e.player_on_id) : ""}`,
     ),
-    ...standings(d)
+    ...(d.tournament.is_sunday_match ? [] : standings(d))
       .filter((t) => [m.home_team_id, m.away_team_id].includes(t.id))
       .map((t) => `${t.name}: ${t.points} points`),
     m.report_note,

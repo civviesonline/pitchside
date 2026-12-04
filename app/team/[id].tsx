@@ -29,6 +29,7 @@ import { standings, playerStats } from "../../src/domain/football";
 import { attempt } from "../../src/lib/actions";
 import { C } from "../../src/lib/theme";
 import { TeamCrestControls } from "../../src/components/media";
+import { TournamentShare } from "../../src/components/tournament-share";
 
 const emptySlots = () => Array.from({ length: 15 }, () => "");
 
@@ -111,6 +112,19 @@ export default function Squad() {
           </Label>
         </View>
       </View>
+      <Card>
+        <View style={[styles.row, { justifyContent: "space-between" }]}>
+          {[
+            ["Goals scored", standing.gf],
+            ["Goals conceded", standing.ga],
+          ].map(([key, value]) => (
+            <View key={key} style={{ flex: 1 }}>
+              <Title>{value}</Title>
+              <Label>{key}</Label>
+            </View>
+          ))}
+        </View>
+      </Card>
       <TeamCrestControls
         tournament={team.tournament_id}
         team={team.id}
@@ -158,7 +172,32 @@ export default function Squad() {
           </Button>
         </View>
       )}
-      <Label>Squad · {squad.length} players</Label>
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <Label>Squad · {squad.length} players</Label>
+        {squad.length > 0 && (
+          <TournamentShare
+            compact
+            label="Share squad"
+            card={{
+              category: "Teams",
+              title: `${team.name} squad`,
+              tournament: d.tournament.name,
+              rows: squad.map((player) => ({
+                name:
+                  player.shirt_number === null
+                    ? player.name
+                    : `${player.shirt_number}. ${player.name}`,
+                detail: [
+                  player.position,
+                  player.is_captain ? "Captain" : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              })),
+            }}
+          />
+        )}
+      </View>
       {squad.map((p, i) => {
         const st = stats.find((x) => x.id === p.id)!;
         return (

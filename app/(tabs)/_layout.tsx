@@ -3,7 +3,9 @@ import CircleDot from "lucide-react-native/icons/circle-dot";
 import Table2 from "lucide-react-native/icons/table-2";
 import Trophy from "lucide-react-native/icons/trophy";
 import { C, F } from "../../src/lib/theme";
+import { useApp } from "../../src/state/store";
 export default function TabLayout() {
+  const sunday = useApp((state) => state.base.tournament.is_sunday_match);
   return (
     <Tabs
       screenOptions={{
@@ -34,6 +36,7 @@ export default function TabLayout() {
         name="table"
         options={{
           title: "Table",
+          href: sunday ? null : undefined,
           tabBarIcon: ({ color }) => (
             <Table2 size={22} strokeWidth={1.8} color={color} />
           ),
@@ -43,6 +46,7 @@ export default function TabLayout() {
         name="awards"
         options={{
           title: "Awards",
+          href: sunday ? null : undefined,
           tabBarIcon: ({ color }) => (
             <Trophy size={22} strokeWidth={1.8} color={color} />
           ),

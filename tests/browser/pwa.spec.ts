@@ -43,7 +43,7 @@ async function saved(page: Page) {
       }),
   );
 }
-test("splash hands off to four swipeable slides and returning users go straight to matchday", async ({
+test("splash hands off to five swipeable slides and returning users go straight to matchday", async ({
   browser,
   baseURL,
 }) => {
@@ -70,11 +70,18 @@ test("splash hands off to four swipeable slides and returning users go straight 
     release();
     const tour = phone.getByRole("dialog", { name: "Pitchside introduction" });
     await expect(
-      tour.getByRole("heading", { name: "Your matchday, in one place" }),
+      tour.getByRole("heading", { name: "Every goal. Right here." }),
     ).toBeVisible();
     await expect(
-      tour.getByRole("button", { name: /^Slide \d of 4$/ }),
-    ).toHaveCount(4);
+      tour.getByRole("button", { name: /^Slide \d of 5:/ }),
+    ).toHaveCount(5);
+    await expect
+      .poll(() =>
+        tour
+          .locator(".pitchside-intro-art img")
+          .evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(0);
     await phone.screenshot({ path: "artifacts/pitchside-intro-320.png" });
     const box = (await tour.locator(".pitchside-intro-art").boundingBox())!;
     const swipe = await context.newCDPSession(phone);
@@ -92,21 +99,30 @@ test("splash hands off to four swipeable slides and returning users go straight 
       touchPoints: [],
     });
     await expect(
-      tour.getByRole("heading", { name: "Score straight from the touchline" }),
+      tour.getByRole("heading", { name: "Run the match. Own the clock." }),
     ).toBeVisible();
     await tour.getByRole("button", { name: "Next", exact: true }).click();
     await expect(
-      tour.getByRole("heading", { name: "Get your squad together" }),
+      tour.getByRole("heading", { name: "Your team. Your colours." }),
     ).toBeVisible();
     await tour.getByRole("button", { name: "Back", exact: true }).click();
     await expect(
-      tour.getByRole("button", { name: "Slide 2 of 4" }),
+      tour.getByRole("button", { name: "Slide 2 of 5: Live scorer" }),
     ).toHaveAttribute("aria-current", "step");
-    await tour.getByRole("button", { name: "Slide 4 of 4" }).click();
+    await tour
+      .getByRole("button", { name: "Slide 4 of 5: Standings & awards" })
+      .click();
     await expect(
-      tour.getByRole("heading", { name: "Relive the match" }),
+      tour.getByRole("heading", { name: "Follow the race." }),
     ).toBeVisible();
-    const done = tour.getByRole("button", { name: "Done", exact: true });
+    await tour.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(
+      tour.getByRole("heading", { name: "Full time. Still buzzing." }),
+    ).toBeVisible();
+    const done = tour.getByRole("button", {
+      name: "Get started",
+      exact: true,
+    });
     const button = (await done.boundingBox())!;
     expect(Math.round(button.y + button.height)).toBeLessThanOrEqual(568);
     await done.click();
@@ -121,7 +137,7 @@ test("splash hands off to four swipeable slides and returning users go straight 
       .getByRole("button", { name: "Replay intro", exact: true })
       .click();
     await expect(
-      tour.getByRole("heading", { name: "Your matchday, in one place" }),
+      tour.getByRole("heading", { name: "Every goal. Right here." }),
     ).toBeVisible();
     await tour.getByRole("button", { name: "Skip intro", exact: true }).click();
     await expect(
@@ -141,6 +157,109 @@ test("a first-visit match link bypasses onboarding", async ({ page }) => {
   await expect(
     page.getByRole("dialog", { name: "Pitchside introduction" }),
   ).toHaveCount(0);
+});
+test("prepares tournament WhatsApp messages and shares a standings card with goal totals", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.open = (url) => {
+      document.documentElement.dataset.whatsappUrl = String(url);
+      return null;
+    };
+  });
+  const whatsappMessage = async () => {
+    const url = new URL(
+      (await page.locator("html").getAttribute("data-whatsapp-url"))!,
+    );
+    expect(url.origin).toBe("https://wa.me");
+    return url.searchParams.get("text");
+  };
+  await ready(page);
+  await page.getByRole("button", { name: "Share upcoming fixtures" }).click();
+  await page.getByRole("button", { name: "Open WhatsApp" }).click();
+  expect(await whatsappMessage()).toContain("Upcoming fixtures");
+  expect(await whatsappMessage()).toContain("Shared from Pitchside");
+  await page
+    .getByRole("button", { name: "Close Share upcoming fixtures" })
+    .click();
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.getByRole("tab", { name: "Table" }).click();
+  const northside = page.getByRole("button", {
+    name: "Northside FC, 3 points, goals scored 3, goals conceded 1, goal difference +2",
+  });
+  await expect(northside).toBeVisible();
+  await expect(page.getByText("GF", { exact: true })).toBeVisible();
+  await expect(page.getByText("GA", { exact: true })).toBeVisible();
+  await expect(page.getByText("GD", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await page.getByRole("button", { name: "Share standings" }).click();
+  await page.getByRole("button", { name: "Open WhatsApp" }).click();
+  expect(await whatsappMessage()).toContain(
+    "Northside FC · 3 pts · P 1 · GF 3 · GA 1 · GD +2",
+  );
+  expect(await whatsappMessage()).toContain("Sample data");
+  await page.getByRole("button", { name: "Prepare share image" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save image" }).click();
+  const png = await readFile((await (await download).path())!);
+  expect(png.toString("ascii", 12, 16)).toBe("IHDR");
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1080, 1350]);
+  await page.getByRole("button", { name: "Close Share standings" }).click();
+  await page.getByRole("button", { name: "Top scorers", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Share top scorers", exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("tab", { name: "Awards" }).click();
+  await expect(
+    page
+      .getByRole("button", { name: "Share Player of the Match", exact: true })
+      .first(),
+  ).toBeVisible();
+  const finished = seed.matches.find((match) => match.status === "finished")!;
+  await page.goto(`/report/${finished.id}`);
+  await page.getByRole("button", { name: "Share match result" }).click();
+  await page.getByRole("button", { name: "Open WhatsApp" }).click();
+  expect(await whatsappMessage()).toContain("Full-time result");
+  expect(await whatsappMessage()).toContain("Northside FC 3:1 Lagos Lions");
+});
+test("draws teams for a Sunday match and opens its summary at the final whistle", async ({
+  page,
+}) => {
+  await ready(page);
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page.getByRole("button", { name: "Try scorer controls" }).click();
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await page.getByRole("button", { name: "Set up a Sunday match" }).click();
+  await page
+    .getByLabel("Player pool (one name per line)", { exact: true })
+    .fill("Alex\nBea\nCam\nDrew\nEli");
+  await page.getByRole("button", { name: "Draw teams" }).click();
+  await expect(
+    page.getByText("3 home · 2 away", { exact: true }),
+  ).toBeVisible();
+  await page.getByLabel("Match length (minutes)", { exact: true }).fill("20");
+  await page.getByRole("button", { name: "Create Sunday match" }).click();
+  await expect(page.getByLabel("Time remaining 20:00")).toBeVisible();
+  await page.getByRole("button", { name: "Stopwatch" }).click();
+  await expect(page.getByLabel("Elapsed time 00:00")).toBeVisible();
+  await page.getByRole("button", { name: "Kick off · start clock" }).click();
+  page.on("dialog", (dialog) => dialog.accept());
+  await page
+    .getByRole("button", { name: "Referee whistle · end match" })
+    .click();
+  await expect(
+    page.getByText("Full-time summary", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Standings impact", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText(/Alex/)).toBeVisible();
 });
 test("registers 15 squad names offline in one queued action and preserves the team slogan", async ({
   page,
@@ -300,8 +419,9 @@ test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF expor
   await page
     .getByRole("button", { name: "Referee whistle · end match" })
     .click();
-  await page.getByRole("button", { name: "Tunde A.", exact: true }).click();
   await expect(page.getByText("Match report", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pick Player of the Match" }).click();
+  await page.getByRole("button", { name: "Tunde A.", exact: true }).click();
   await page
     .getByRole("button", { name: "Prepare result image", exact: true })
     .click();

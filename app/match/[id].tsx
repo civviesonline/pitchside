@@ -1,8 +1,9 @@
 import { LastChanges } from "../../src/components/audit";
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { View, Text, Pressable } from "react-native";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import SlidersHorizontal from "lucide-react-native/icons/sliders-horizontal";
+import Camera from "lucide-react-native/icons/camera";
 import { goalTorch, haptic, keepScreenAwake } from "../../src/lib/browser";
 
 import {
@@ -21,6 +22,10 @@ import {
   useNow,
 } from "../../src/components/ui";
 import { Scoreboard, EventRow } from "../../src/components/match";
+import { MatchGallery } from "../../src/components/media";
+import { TournamentShare } from "../../src/components/tournament-share";
+import { matchShare } from "../../src/lib/tournament-share";
+import { useMatchTournament } from "../../src/lib/match-tournament";
 import {
   GoalEditor,
   OtherEventEditor,
@@ -33,31 +38,26 @@ import {
   newId,
   canEdit,
 } from "../../src/state/store";
-import {
-  clock,
-  clockAction,
-  eligible,
-  playerName,
-  teamFor,
-  score,
-} from "../../src/domain/football";
+import { clock, clockAction, teamFor, score } from "../../src/domain/football";
 import { attempt, confirm } from "../../src/lib/actions";
 import { C, F } from "../../src/lib/theme";
 export default function LiveScorer() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     d = useData(),
     m = d.matches.find((x) => x.id === id);
+  const shared = useMatchTournament(id, Boolean(m));
   useApp((s) => s.role);
   useApp((s) => s.demoScorer);
   const now = useNow(),
     [goal, setGoal] = useState<string | null>(null),
     [other, setOther] = useState<"yellow" | "red" | "sub" | null>(null),
-    [potm, setPotm] = useState(false),
+    [countUp, setCountUp] = useState(false),
     [override, setOverride] = useState(false),
     [home, setHome] = useState(""),
     [away, setAway] = useState(""),
     [toast, setToast] = useState<string | null>(null);
   const [alertSettings, setAlertSettings] = useState(false);
+  const [photosOpen, setPhotosOpen] = useState(false);
   const [vibration, setVibration] = useState(true);
   const [flashlight, setFlashlight] = useState(false);
   const [checkingTorch, setCheckingTorch] = useState(false);
@@ -65,6 +65,7 @@ export default function LiveScorer() {
   const [celebration, setCelebration] = useState("");
   const camera = useRef<AbortController | null>(null);
   const edit = canEdit();
+  const share = useMemo(() => m && matchShare(d, m), [d, m]);
   useFocusEffect(
     useCallback(() => {
       const controller = new AbortController();
@@ -90,8 +91,12 @@ export default function LiveScorer() {
     return (
       <Page>
         <Back />
-        <Title>Match not found</Title>
-        <Body muted>Reconnect or choose a match from the match list.</Body>
+        <Title>{shared.loading ? "Opening match…" : "Match not found"}</Title>
+        {!shared.loading && (
+          <Body muted>
+            {shared.error ?? "Reconnect or choose a match from the match list."}
+          </Body>
+        )}
       </Page>
     );
   const t = clock(m, now),
@@ -138,6 +143,13 @@ export default function LiveScorer() {
         <Label color={edit ? C.lime : C.muted}>
           {edit ? "SCORER" : "LIVE VIEW"}
         </Label>
+        {m.status === "live" && (
+          <IconButton
+            icon={Camera}
+            label="Open live match photos"
+            onPress={() => setPhotosOpen(true)}
+          />
+        )}
         {edit && m.status === "live" && (
           <IconButton
             icon={SlidersHorizontal}
@@ -146,7 +158,33 @@ export default function LiveScorer() {
           />
         )}
       </View>
-      <Scoreboard data={d} match={m} large celebration={celebration} />
+      <Label>{d.tournament.name}</Label>
+      <Scoreboard
+        data={d}
+        match={m}
+        large
+        celebration={celebration}
+        countUp={countUp}
+      />
+      {d.tournament.is_sunday_match && m.status !== "finished" && (
+        <View style={styles.wrap}>
+          <Chip selected={!countUp} onPress={() => setCountUp(false)}>
+            Countdown
+          </Chip>
+          <Chip selected={countUp} onPress={() => setCountUp(true)}>
+            Stopwatch
+          </Chip>
+        </View>
+      )}
+      {m.status === "live" && (
+        <Sheet
+          title="Live match photos"
+          visible={photosOpen}
+          onClose={() => setPhotosOpen(false)}
+        >
+          <MatchGallery tournament={m.tournament_id} match={m.id} live />
+        </Sheet>
+      )}
       <Sheet
         title="Goal alerts"
         visible={alertSettings}
@@ -197,6 +235,12 @@ export default function LiveScorer() {
         <Button onPress={() => router.push(`/report/${m.id}`)}>
           Match report & share
         </Button>
+      )}
+      {m.status !== "finished" && share && (
+        <TournamentShare
+          label={m.status === "live" ? "Share live score" : "Share fixture"}
+          card={share}
+        />
       )}
       {edit && (
         <>
@@ -404,23 +448,18 @@ export default function LiveScorer() {
           onPress={() =>
             confirm(
               "Referee whistle: end match?",
-              "Confirm full time, then choose Player of the Match.",
+              "Confirm full time to open the match summary.",
               async () => {
                 await dispatch("match.patch", {
                   id: m.id,
                   ...clockAction(m, "end", now),
                 });
-                setPotm(true);
+                router.replace(`/report/${m.id}`);
               },
             )
           }
         >
           Referee whistle · end match
-        </Button>
-      )}
-      {edit && m.status === "finished" && (
-        <Button secondary onPress={() => setPotm(true)}>
-          Pick Player of the Match
         </Button>
       )}
       {edit && d.audit.some((a) => a.match_id === id) && (
@@ -448,46 +487,6 @@ export default function LiveScorer() {
               onClose={() => setOther(null)}
             />
           )}
-          <Sheet
-            title="Player of the Match"
-            visible={potm}
-            onClose={() => setPotm(false)}
-          >
-            <Body muted>Choose one player. This can be corrected later.</Body>
-            <View style={styles.wrap}>
-              {eligible(d, m).map((p) => (
-                <Chip
-                  key={p.id}
-                  amber
-                  selected={d.potm.some(
-                    (v) => v.match_id === id && v.player_id === p.id,
-                  )}
-                  onPress={() =>
-                    attempt(async () => {
-                      await dispatch("potm.save", {
-                        id: newId(),
-                        match_id: m.id,
-                        player_id: p.id,
-                      });
-                      setPotm(false);
-                      router.push(`/report/${m.id}`);
-                    })
-                  }
-                >
-                  {p.name}
-                </Chip>
-              ))}
-            </View>
-            <Button
-              secondary
-              onPress={() => {
-                setPotm(false);
-                router.push(`/report/${m.id}`);
-              }}
-            >
-              Choose later · view report
-            </Button>
-          </Sheet>
           <Sheet
             title="Correct the score"
             visible={override}

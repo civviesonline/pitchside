@@ -132,8 +132,9 @@ test("three-tap goal attribution, saved queue, full-time report and PNG export",
   await page
     .getByRole("button", { name: "Referee whistle · end match" })
     .click();
-  await page.getByRole("button", { name: "Tunde A.", exact: true }).click();
   await expect(page.getByText("Match report", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pick Player of the Match" }).click();
+  await page.getByRole("button", { name: "Tunde A.", exact: true }).click();
   await page.screenshot({
     path: "artifacts/report-mobile.png",
     fullPage: true,

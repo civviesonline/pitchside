@@ -16,6 +16,7 @@ import {
 } from "../src/components/ui";
 import { confirm } from "../src/lib/actions";
 import { shareText } from "../src/lib/browser";
+import { whatsappUrl } from "../src/lib/tournament-share";
 import { queryClient } from "../src/lib/query";
 import {
   crestSource,
@@ -169,21 +170,39 @@ export default function TeamRegistrations() {
               Create captain link
             </Button>
             {link && (
-              <Button
-                secondary
-                disabled={busy}
-                onPress={() =>
-                  void run(async () => {
-                    const result = await shareText(
-                      `Register your team for ${tournament.name} on Pitchside:\n${link}`,
-                      "Pitchside team registration",
-                    );
-                    if (result === "copied") setMessage("Captain link copied.");
-                  })
-                }
-              >
-                Share captain link
-              </Button>
+              <>
+                <Button
+                  secondary
+                  disabled={busy}
+                  onPress={() =>
+                    window.open(
+                      whatsappUrl(
+                        `Register your team for ${tournament.name} on Pitchside:\n${link}`,
+                      ),
+                      "_blank",
+                      "noopener,noreferrer",
+                    )
+                  }
+                >
+                  Send private invite via WhatsApp
+                </Button>
+                <Button
+                  secondary
+                  disabled={busy}
+                  onPress={() =>
+                    void run(async () => {
+                      const result = await shareText(
+                        `Register your team for ${tournament.name} on Pitchside:\n${link}`,
+                        "Pitchside team registration",
+                      );
+                      if (result === "copied")
+                        setMessage("Captain link copied.");
+                    })
+                  }
+                >
+                  Share captain link
+                </Button>
+              </>
             )}
           </Card>
           <View accessibilityLiveRegion="polite">

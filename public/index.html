@@ -70,21 +70,64 @@
         display: grid;
         place-content: center;
         justify-items: center;
-        gap: 14px;
+        gap: 16px;
         color: #f2f5ee;
-        background: radial-gradient(ellipse at center, #233821, #0b1210 64%);
-        font:
-          750 2.4rem/1 system-ui,
-          sans-serif;
+        background:
+          linear-gradient(170deg, #0b121094, #0b1210d9 72%, #0b1210),
+          url("/welcome/matchday.webp") center 48% / cover,
+          #0b1210;
       }
       #pitchside-launch img {
-        border-radius: 24px;
-        border: 1px solid #385031;
+        border-radius: 21px;
+        border: 1px solid #c8f25a55;
+        box-shadow:
+          0 16px 80px #070e09c4,
+          0 0 38px #c8f25a24;
+        transform: rotate(-7deg);
+      }
+      .pitchside-launch-name {
+        color: #f2f5ee;
+        font:
+          900 clamp(2.7rem, 13vw, 5.2rem) / 0.93 system-ui,
+          sans-serif;
+        letter-spacing: -0.095em;
+        text-transform: uppercase;
+        transform: skew(-7deg);
+      }
+      .pitchside-launch-track {
+        width: 82px;
+        height: 3px;
+        margin-top: 3px;
+        overflow: hidden;
+        border-radius: 10px;
+        background: #c8f25a38;
+      }
+      .pitchside-launch-track::before {
+        display: block;
+        width: 42%;
+        height: 100%;
+        border-radius: inherit;
+        background: #c8f25a;
+        content: "";
+        animation: pitchside-load 1.45s ease-in-out infinite;
+      }
+      @keyframes pitchside-load {
+        from {
+          transform: translateX(-110%);
+        }
+        to {
+          transform: translateX(245%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pitchside-launch-track::before {
+          animation: none;
+        }
       }
       #pitchside-launch small {
-        color: #9fb0a6;
+        color: #d5dfd4;
         font:
-          500 0.9rem/1.5 system-ui,
+          600 0.82rem/1.35 system-ui,
           sans-serif;
       }
       @media print {
@@ -109,8 +152,9 @@
       here until you reconnect and sync.
     </noscript>
     <div id="pitchside-launch" role="status" aria-label="Loading Pitchside">
-      <img src="/icons/icon-192.png" alt="" width="86" height="86" />
-      <span>Pitchside</span>
+      <img src="/icons/icon-192.png" alt="" width="78" height="78" />
+      <span class="pitchside-launch-name">Pitchside</span>
+      <span class="pitchside-launch-track" aria-hidden="true"></span>
       <small>Loading Pitchside…</small>
     </div>
     <div id="root"></div>

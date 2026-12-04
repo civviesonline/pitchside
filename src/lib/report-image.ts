@@ -2,7 +2,11 @@ import type { Match, Snapshot } from "../domain/types";
 import { score, playerName, teamFor } from "../domain/football";
 import { C, F } from "./theme";
 // Canvas avoids SVG/foreignObject capture differences in mobile Safari.
-export async function resultImage(d: Snapshot, m: Match): Promise<File> {
+export async function resultImage(
+  d: Snapshot,
+  m: Match,
+  status?: string,
+): Promise<File> {
   await document.fonts.ready;
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
@@ -50,6 +54,7 @@ export async function resultImage(d: Snapshot, m: Match): Promise<File> {
     10,
     C.muted,
   );
+  if (status) text(status, 26, 110, 10, C.amber, F.bold);
   text(
     `${scoreline.home} : ${scoreline.away}`,
     180,

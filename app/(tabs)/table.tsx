@@ -11,6 +11,7 @@ import {
   styles,
 } from "../../src/components/ui";
 import { useData, useApp, actor } from "../../src/state/store";
+import { TournamentShare } from "../../src/components/tournament-share";
 import { standings, playerStats, teamFor } from "../../src/domain/football";
 import { C, F } from "../../src/lib/theme";
 export default function Table() {
@@ -23,12 +24,21 @@ export default function Table() {
     local = standings(d),
     table =
       !pending && d.serverStandings
-        ? d.serverStandings.map((s) => ({
-            ...d.teams.find((t) => t.id === s.team_id)!,
-            played: s.played,
-            gd: s.goal_difference,
-            points: s.points,
-          }))
+        ? d.serverStandings.flatMap((s) => {
+            const team = local.find((t) => t.id === s.team_id);
+            return team
+              ? [
+                  {
+                    ...team,
+                    played: s.played,
+                    gf: s.goals_for ?? team.gf,
+                    ga: s.goals_against ?? team.ga,
+                    gd: s.goal_difference,
+                    points: s.points,
+                  },
+                ]
+              : [];
+          })
         : local;
   const stats =
       !pending && d.serverStats
@@ -54,7 +64,36 @@ export default function Table() {
       <Label>
         {d.tournament.name} · {d.tournament.season}
       </Label>
-      <Title>Table</Title>
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <Title>Table</Title>
+        {!d.tournament.is_sunday_match &&
+          (tab === "Standings" ? table.length > 0 : leaders.length > 0) && (
+            <TournamentShare
+              compact
+              label={`Share ${tab.toLowerCase()}`}
+              card={{
+                category: "Table",
+                title: tab,
+                tournament: d.tournament.name,
+                rows:
+                  tab === "Standings"
+                    ? table.map((team, index) => ({
+                        name: `${index + 1}. ${team.name}`,
+                        detail: `P ${team.played} · GF ${team.gf} · GA ${team.ga} · GD ${signed(team.gd)}`,
+                        value: `${team.points} pts`,
+                      }))
+                    : leaders.map((player, index) => ({
+                        name: `${index + 1}. ${player.name}`,
+                        detail: teamFor(d, player.team_id)?.name,
+                        value:
+                          tab === "Assists"
+                            ? `${player.assists} assists`
+                            : `${player.goals} goals`,
+                      })),
+              }}
+            />
+          )}
+      </View>
       <View
         style={{
           flexDirection: "row",
@@ -74,24 +113,28 @@ export default function Table() {
       </View>
       {tab === "Standings" ? (
         <>
-          <View style={styles.row}>
-            <Label>#</Label>
+          <View style={[styles.row, { paddingHorizontal: 10 }]}>
+            <Text style={rank}>#</Text>
             <Label>Team</Label>
             <View style={{ flex: 1 }} />
-            <Label>P</Label>
-            <Label>GD</Label>
-            <Label>PTS</Label>
+            <View style={numbers}>
+              {["P", "GF", "GA", "GD", "PTS"].map((label) => (
+                <Text key={label} style={[cell, { color: C.muted }]}>
+                  {label}
+                </Text>
+              ))}
+            </View>
           </View>
           {table.map((t, i) => (
             <Pressable
               key={t.id}
               accessibilityRole="button"
-              accessibilityLabel={t.name + " " + t.points + " points"}
+              accessibilityLabel={`${t.name}, ${t.points} points, goals scored ${t.gf}, goals conceded ${t.ga}, goal difference ${signed(t.gd)}`}
               onPress={() => router.push(`/team/${t.id}`)}
               style={[
                 styles.row,
                 {
-                  padding: 14,
+                  paddingHorizontal: 10,
                   minHeight: 70,
                   borderRadius: 18,
                   backgroundColor: C.surface,
@@ -100,16 +143,8 @@ export default function Table() {
                 },
               ]}
             >
-              <Text
-                style={{
-                  fontFamily: F.bold,
-                  color: i === 0 ? C.lime : C.text,
-                  width: 16,
-                }}
-              >
-                {i + 1}
-              </Text>
-              <Crest team={t} size={30} />
+              <Text style={[rank, i === 0 && { color: C.lime }]}>{i + 1}</Text>
+              <Crest team={t} size={24} />
               <Text
                 numberOfLines={2}
                 style={{
@@ -121,14 +156,18 @@ export default function Table() {
               >
                 {t.name}
               </Text>
-              <Text style={cell}>{t.played}</Text>
-              <Text style={cell}>
-                {t.gd > 0 ? "+" : ""}
-                {t.gd}
-              </Text>
-              <Text style={[cell, { color: C.lime }]}>{t.points}</Text>
+              <View style={numbers}>
+                <Text style={cell}>{t.played}</Text>
+                <Text style={cell}>{t.gf}</Text>
+                <Text style={cell}>{t.ga}</Text>
+                <Text style={cell}>{signed(t.gd)}</Text>
+                <Text style={[cell, { color: C.lime }]}>{t.points}</Text>
+              </View>
             </Pressable>
           ))}
+          <Body muted>
+            GF: goals scored · GA: goals conceded · GD: goal difference.
+          </Body>
           <Body muted>
             Win 3 · draw 1. Tiebreak: goal difference, then goals scored.
             Finished matches only.
@@ -190,7 +229,11 @@ export default function Table() {
 const cell = {
   fontFamily: F.bold,
   color: C.text,
-  fontSize: 13,
-  width: 25,
+  fontSize: 11,
+  flex: 1,
+  fontVariant: ["tabular-nums"] as const,
   textAlign: "right" as const,
 };
+const numbers = { flexDirection: "row" as const, width: 131, gap: 4 };
+const rank = { width: 19, color: C.text, fontFamily: F.bold, fontSize: 12 };
+const signed = (value: number) => (value > 0 ? `+${value}` : String(value));

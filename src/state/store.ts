@@ -7,8 +7,9 @@ import {
 } from "../domain/persistence";
 import { create } from "zustand";
 import * as Crypto from "expo-crypto";
-import { DurableQueue, project } from "../domain/operations";
-import type { Kind, Operation, Snapshot } from "../domain/types";
+import { applyLocal, DurableQueue, project } from "../domain/operations";
+import type { Kind, Operation, Snapshot, Tournament } from "../domain/types";
+import type { SundaySetup } from "../domain/sunday";
 import { queryClient } from "../lib/query";
 import { configured, supabase } from "../lib/supabase";
 
@@ -190,15 +191,153 @@ export async function dispatch(kind: Kind, payload: Record<string, unknown>) {
   return op;
 }
 export async function acceptSnapshot(snapshot: Snapshot, revision: number) {
-  return queue.replaceBase(
-    snapshot,
-    () => revision === useApp.getState().revision,
-  );
+  return queue.replaceBase(snapshot, () => {
+    const state = useApp.getState();
+    return (
+      revision === state.revision &&
+      snapshot.tournament.id === state.base.tournament.id
+    );
+  });
 }
 export async function clearBlockedOperation(id: string) {
   await queue.remove(id);
 }
 export const newId = () => Crypto.randomUUID();
+
+export async function selectTournament(tournament: Tournament) {
+  const state = useApp.getState();
+  if (tournament.id === state.base.tournament.id) return;
+  const owner = actor();
+  const hasPending = () =>
+    useApp.getState().ops.some((op) => op.owner === owner);
+  if (hasPending())
+    throw Error("Sync or review pending actions before changing tournament.");
+  const accepted = await queue.replaceBase(
+    {
+      tournament,
+      teams: [],
+      players: [],
+      matches: [],
+      events: [],
+      lineups: [],
+      potm: [],
+      weeklyTeams: [],
+      audit: [],
+    },
+    () =>
+      actor() === owner &&
+      !hasPending() &&
+      useApp.getState().base.tournament.id === state.base.tournament.id,
+  );
+  if (!accepted)
+    throw Error("Pitchside changed while switching tournaments. Try again.");
+  useApp.setState({ role: null, error: "" });
+  void queryClient.invalidateQueries({ queryKey: ["snapshot", tournament.id] });
+}
+
+export async function createSundayMatch(
+  id: string,
+  matchId: string,
+  setup: SundaySetup,
+) {
+  const state = useApp.getState();
+  const owner = actor();
+  if (!state.ready || !owner) throw Error("Sign in to create a Sunday match.");
+  if (state.mode === "cloud" && state.ops.some((op) => op.owner === owner))
+    throw Error("Sync or review your pending score changes first.");
+  let snapshot: Snapshot;
+  if (state.mode === "demo") {
+    if (!state.demoScorer) throw Error("Enable scorer controls in Settings.");
+    const now = new Date();
+    const homeId = newId(),
+      awayId = newId();
+    snapshot = {
+      tournament: {
+        id,
+        name: setup.name,
+        season: String(now.getFullYear()),
+        is_sunday_match: true,
+        default_format: setup.format,
+        default_duration_minutes: setup.duration_minutes,
+        halftime_minutes: setup.halftime_minutes,
+      },
+      teams: [
+        {
+          id: homeId,
+          tournament_id: id,
+          name: setup.home_name,
+          short_code: "HOME",
+          crest_color: "#327561",
+        },
+        {
+          id: awayId,
+          tournament_id: id,
+          name: setup.away_name,
+          short_code: "AWAY",
+          crest_color: "#355682",
+        },
+      ],
+      players: [setup.home_players, setup.away_players].flatMap((names, side) =>
+        names.map((name, sort_order) => ({
+          id: newId(),
+          name,
+          team_id: side === 0 ? homeId : awayId,
+          sort_order,
+          shirt_number: null,
+          position: null,
+          is_captain: false,
+        })),
+      ),
+      matches: [],
+      events: [],
+      lineups: [],
+      potm: [],
+      weeklyTeams: [],
+      audit: [],
+    };
+    snapshot = applyLocal(snapshot, {
+      id: matchId,
+      owner,
+      tournamentId: id,
+      kind: "match.save",
+      createdAt: now.toISOString(),
+      payload: {
+        id: matchId,
+        home_team_id: homeId,
+        away_team_id: awayId,
+        kickoff_at: now.toISOString(),
+        format: setup.format,
+        duration_minutes: setup.duration_minutes,
+        halftime_minutes: setup.halftime_minutes,
+        pitch: setup.pitch,
+      },
+    });
+  } else {
+    if (!supabase || !state.online)
+      throw Error("Connect to create a Sunday match.");
+    const { data, error } = await supabase.rpc("create_sunday_match", {
+      p_id: id,
+      p_match: matchId,
+      p_setup: setup,
+    });
+    if (error) throw Error(error.message);
+    snapshot = data as Snapshot;
+  }
+  const saved = await queue.replaceBase(
+    snapshot,
+    () =>
+      actor() === owner &&
+      useApp.getState().base.tournament.id === state.base.tournament.id,
+  );
+  if (!saved)
+    throw Error(
+      "Your active competition changed. Select the Sunday match in Settings.",
+    );
+  if (state.mode === "cloud") {
+    useApp.setState({ role: "admin", error: "" });
+    void queryClient.invalidateQueries({ queryKey: ["snapshot", id] });
+  }
+}
 
 export async function syncQueue() {
   try {

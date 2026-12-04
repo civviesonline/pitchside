@@ -12,11 +12,13 @@ export function Scoreboard({
   match,
   large = false,
   celebration = "",
+  countUp = false,
 }: {
   data: Snapshot;
   match: Match;
   large?: boolean;
   celebration?: string;
+  countUp?: boolean;
 }) {
   const now = useNow(),
     s = score(match, data.events),
@@ -36,7 +38,15 @@ export function Scoreboard({
         : match.duration_minutes) * 60000;
   const progress =
     duration > 0 ? Math.round(Math.min(1, remaining / duration) * 100) : 0;
-  const seconds = Math.ceil(remaining / 1000);
+  const showElapsed = countUp && !halfTime && match.status !== "finished";
+  const elapsed =
+    t.elapsed +
+    (match.format === "two_halves" && match.half === 2
+      ? match.duration_minutes * 60000
+      : 0);
+  const seconds = showElapsed
+    ? Math.floor(elapsed / 1000)
+    : Math.ceil(remaining / 1000);
   const display = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   return (
     <Card accent={Boolean(celebration)}>
@@ -94,7 +104,7 @@ export function Scoreboard({
           <View style={styles.divider} />
           <View style={[styles.row, { alignItems: "baseline" }]}>
             <Text
-              accessibilityLabel={`Time remaining ${display}`}
+              accessibilityLabel={`${showElapsed ? "Elapsed time" : "Time remaining"} ${display}`}
               style={{
                 fontFamily: F.display,
                 fontSize: 42,
@@ -107,6 +117,7 @@ export function Scoreboard({
               {display}
             </Text>
             {t.overtime > 0 &&
+              !showElapsed &&
               !addedCountdown &&
               !halfTime &&
               match.status !== "finished" && (
@@ -125,11 +136,13 @@ export function Scoreboard({
                   ? "Half-time"
                   : match.timer_state === "paused"
                     ? "Clock paused"
-                    : addedCountdown
-                      ? "Added time remaining"
-                      : match.format === "single"
-                        ? "Time remaining"
-                        : `Time left · ${match.half === 1 ? "1st" : "2nd"} half`}
+                    : showElapsed
+                      ? "Elapsed time"
+                      : addedCountdown
+                        ? "Added time remaining"
+                        : match.format === "single"
+                          ? "Time remaining"
+                          : `Time left · ${match.half === 1 ? "1st" : "2nd"} half`}
               {match.added_time_minutes && !addedCountdown && !halfTime
                 ? ` · +${match.added_time_minutes} min`
                 : ""}

@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import { shareText } from "../src/lib/browser";
 import { PwaCard } from "../src/components/pwa";
+import { TournamentPicker } from "../src/components/tournament-picker";
+import { TournamentNameEditor } from "../src/components/tournament-name-editor";
 import { replayIntro } from "../src/components/launch-intro";
 import {
   Page,
@@ -28,25 +30,15 @@ import {
 import { supabase } from "../src/lib/supabase";
 import { queryClient } from "../src/lib/query";
 import { attempt, confirm } from "../src/lib/actions";
-import type { Tournament } from "../src/domain/types";
 export default function Settings() {
   const s = useApp(),
     [email, setEmail] = useState(""),
     [message, setMessage] = useState(""),
     [name, setName] = useState(""),
     [season, setSeason] = useState("2026/27"),
-    [list, setList] = useState<Tournament[]>([]),
     [scorer, setScorer] = useState(""),
     [busy, setBusy] = useState(false),
     [code, setCode] = useState("");
-  useEffect(() => {
-    if (supabase)
-      void supabase
-        .from("tournaments")
-        .select("*")
-        .order("created_at")
-        .then(({ data }) => setList(data ?? []));
-  }, [s.base.tournament.id]);
   const [format, setFormat] = useState(s.base.tournament.default_format),
     [minutes, setMinutes] = useState(
       String(s.base.tournament.default_duration_minutes),
@@ -203,36 +195,15 @@ export default function Settings() {
           <Card>
             <Label>Active tournament</Label>
             <Body>{s.base.tournament.name}</Body>
-            {list.map((t) => (
-              <Chip
-                key={t.id}
-                selected={t.id === s.base.tournament.id}
-                onPress={() =>
-                  attempt(async () => {
-                    if (pending.length)
-                      throw Error(
-                        "Sync or review pending actions before changing tournament.",
-                      );
-                    await queue.replaceBase({
-                      tournament: t,
-                      teams: [],
-                      players: [],
-                      matches: [],
-                      events: [],
-                      lineups: [],
-                      potm: [],
-                      weeklyTeams: [],
-                      audit: [],
-                    });
-                    useApp.setState({ role: null });
-                    await queryClient.invalidateQueries();
-                  })
-                }
-              >
-                {t.name}
-              </Chip>
-            ))}
+            <TournamentPicker />
           </Card>
+          {s.role === "admin" && s.base.tournament.id !== "" && (
+            <TournamentNameEditor
+              key={s.base.tournament.id}
+              tournament={s.base.tournament}
+              online={s.online}
+            />
+          )}
           {s.userId && (
             <Card>
               <Label>Host a tournament</Label>

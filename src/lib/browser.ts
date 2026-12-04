@@ -108,10 +108,10 @@ export function downloadFile(file: File) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-export async function shareFile(file: File) {
+export async function shareFile(file: File, title = "Pitchside result") {
   if (navigator.canShare?.({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: "Pitchside result" });
+      await navigator.share({ files: [file], title });
       return "shared";
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError")
@@ -122,7 +122,7 @@ export async function shareFile(file: File) {
   downloadFile(file);
   return "downloaded";
 }
-export async function createPdf(text: string) {
+export async function createPdf(text: string, photos: string[] = []) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
   pdf.setFont("helvetica", "bold");
@@ -146,7 +146,31 @@ export async function createPdf(text: string) {
     pdf.text(line, 16, y);
     y += 6;
   }
-  return new File([pdf.output("arraybuffer")], "pitchside-match-report.pdf", {
+  for (const [index, url] of photos.entries()) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok)
+      throw Error(
+        `Could not load photo ${index + 1}. Reconnect and try again.`,
+      );
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const { width, height } = pdf.getImageProperties(bytes);
+    const scale = Math.min(178 / width, 236 / height);
+    pdf.addPage();
+    pdf.setFontSize(13);
+    pdf.text(`Match photos | ${index + 1} of ${photos.length}`, 16, 21);
+    pdf.addImage(
+      bytes,
+      "JPEG",
+      (210 - width * scale) / 2,
+      30,
+      width * scale,
+      height * scale,
+    );
+  }
+  const filename = photos.length
+    ? "pitchside-photo-book.pdf"
+    : "pitchside-match-report.pdf";
+  return new File([pdf.output("arraybuffer")], filename, {
     type: "application/pdf",
   });
 }

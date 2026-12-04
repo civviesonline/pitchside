@@ -49,6 +49,8 @@ Request a sign-in email on the device/browser that will score. Magic links use P
 
 After sign-in, Settings → Create tournament makes its creator admin. Other scorers sign in and share their user ID from Settings; the admin grants scorer access for that tournament. Viewers need no login.
 
+Tournament admins can use Settings → Rename tournament during a competition. Viewers can use Matchday → Follow a tournament to find it by name. Publishing a new name updates the Matchday, live match and report headings while keeping the same fixtures and results.
+
 Public competition data includes names and reports. Do not put private contact details in player names. Initial sign-in, hosting and scorer assignment require a connection. Server authorization always remains authoritative; offline role hints only enable local queueing.
 
 ### Optional live seed
@@ -61,13 +63,20 @@ Create/sign in the intended owner first. In SQL Editor, run `set pitchside.seed_
 - **+ Goal → scorer = two taps; assist = third tap.** Each action commits locally before the score/selection changes. Closing the sheet keeps an unassigned goal counted. Undo lasts eight seconds.
 - Correct scorer, assist, minute, team or delete an event. Own goals credit the opponent. Manual totals are labelled and excluded from individual goal/assist totals. Clear manual override before logging tracked goals. Synced corrections have an immutable audit trail.
 - Teams → add/edit/reorder players, positions, shirt numbers, captain or paste one name per line. Set starters/subs/formation/captain before kickoff, or skip to use the squad. Saved lineups limit pickers. Substitutions update roles; undo newest substitutions first to restore previous roles.
-- End match → confirm Player of the Match or choose later → report. Share the result text, **prepare a 1080 × 1350 image then Share/Save**, or Export PDF then Download/Share. Preparation is separate from sharing so Safari receives a fresh user gesture for its system share sheet. Sharing never sends a message automatically.
+- End match → report → optionally pick Player of the Match. Share the result text, **prepare a 1080 × 1350 image then Share/Save**, or Export PDF then Download/Share. Preparation is separate from sharing so Safari receives a fresh user gesture for its system share sheet. Sharing never sends a message automatically.
+- Matchday → Set up a Sunday match. Sign in, paste a player pool and draw two sides or enter the squads manually. Set a continuous clock or two halves, then kick off in the normal scorer. The scorer can switch between countdown and stopwatch. Sunday matches have their own competition record and do not affect another competition's table. Creating a match requires a connection.
+- Confirming full time opens the match summary immediately. Pick Player of the Match there, share the result, or export a PDF. Tournament admins can upload photos during play or after full time. The same photos appear in the match report gallery and can be included with **Export photo book PDF**.
 - Standings use finished matches: win 3, draw 1, then GD and goals scored. SQL views are canonical; pending local operations use equivalent projections.
+- The table shows goals scored (GF), goals conceded (GA), and goal difference (GD). Use the share icon to prepare a WhatsApp update for fixtures, results, standings, scoring leaders, published awards, or a team squad. Text opens a prefilled message. Share or save the Pitchside image separately. Captain registration links also have a dedicated WhatsApp button.
 - Awards suggest 4-3-3 weekly/tournament teams using goal 3, assist 2, POTM 3 and GK/DF clean sheet 2. Scorers can swap players and publish. Unpublished suggestions are clearly labelled.
 
-Register a squad from its team page. The form has 15 name slots, and the paste option accepts up to 50 names per submission. Team slogans appear below the team name. Tournament admins can upload a crest from the team page, a portrait from a saved player's profile, and up to 12 photos at a time from a finished match report. Viewers can swipe through the published photos or use Previous and Next. Media uploads require a connection and appear on public profiles and reports. The app resizes images before uploading.
+Register a squad from its team page. The form has 15 name slots, and the paste option accepts up to 50 names per submission. Team slogans appear below the team name. Tournament admins can upload a crest from the team page, a portrait from a saved player's profile, and up to 12 photos at a time in the live scorer or match report. Viewers can swipe through the published photos or use Previous and Next. Media uploads require a connection and appear on public profiles and reports. The app resizes images before uploading.
 
 Existing Pitchside projects need [the squad and media migration](supabase/migrations/202612020001_squad_media.sql) before deploying this app version. For new projects, the combined setup includes this migration.
+
+Apply [the Sunday match migration](supabase/migrations/202612030001_sunday_match.sql) before deploying the standalone match flow.
+
+Apply [the tournament rename migration](supabase/migrations/202612030002_rename_tournament.sql) before deploying in-progress tournament naming.
 
 Tournament admins can create or close one-use captain links from **Teams → Team registrations**. Captains submit a squad, slogan and optional crest from the private link. Admins can edit link labels and expiry, correct submissions, and approve or reject them. Approved teams are published together with their roster and crest. Existing projects need [the team registration migration](supabase/migrations/202612020002_team_registration.sql).
 

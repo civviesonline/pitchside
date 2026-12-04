@@ -245,12 +245,14 @@ export function PlayerPhoto({
 export function MatchGallery({
   tournament,
   match,
+  live = false,
 }: {
   tournament: string;
   match: string;
+  live?: boolean;
 }) {
   const editor = useMediaEditor(tournament);
-  const media = useMedia(tournament, "match", match);
+  const media = useMedia(tournament, "match", match, live);
   const [selectedPath, setSelectedPath] = useState<string>();
   const touch = useRef<{ x: number; y: number } | null>(null);
   const photos = media.data ?? [];
@@ -259,7 +261,14 @@ export function MatchGallery({
     photos.findIndex((photo) => photo.path === selectedPath),
   );
   const photo = photos[index];
-  if (!photo && !editor) return null;
+  if (!photo && !editor)
+    return live ? (
+      <Body muted>
+        {media.isPending && media.fetchStatus === "fetching"
+          ? "Loading match photos…"
+          : "No match photos yet."}
+      </Body>
+    ) : null;
   const go = (delta: number) => {
     const next = photos[index + delta];
     if (next) setSelectedPath(next.path);
@@ -267,7 +276,7 @@ export function MatchGallery({
   return (
     <Card>
       <View style={{ ...styles.row, justifyContent: "space-between" }}>
-        <Label>Match photos</Label>
+        <Label>{live ? "Photo gallery" : "Match photos"}</Label>
         {photo && (
           <View accessibilityLiveRegion="polite">
             <Body muted>
@@ -341,8 +350,8 @@ export function MatchGallery({
         <>
           {!photo && media.isSuccess && (
             <Body muted>
-              Pick up to {mediaBatchSize} images at once. Photos appear on the
-              public match report.
+              Add up to {mediaBatchSize} images at once. They appear in the
+              match gallery and can be included in the match report PDF.
             </Body>
           )}
           <MediaControls
