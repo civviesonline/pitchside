@@ -18,7 +18,7 @@ const image = (index: number) => ({
   buffer: sample,
 });
 
-async function signInTestAdmin(page: Page) {
+function testSession() {
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const token = [
     Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
@@ -29,19 +29,128 @@ async function signInTestAdmin(page: Page) {
     ).toString("base64url"),
     "fixture-only",
   ].join(".");
+  return {
+    access_token: token,
+    refresh_token: "browser-fixture",
+    user: owner,
+    expires_at: expires,
+    expires_in: 3600,
+    token_type: "bearer",
+  };
+}
+
+async function signInTestAdmin(page: Page) {
   await page.addInitScript(
     (value) =>
       localStorage.setItem("sb-pitchside-browser-fixture-auth-token", value),
-    JSON.stringify({
-      access_token: token,
-      refresh_token: "browser-fixture",
-      user: owner,
-      expires_at: expires,
-      expires_in: 3600,
-      token_type: "bearer",
-    }),
+    JSON.stringify(testSession()),
   );
 }
+
+test("host recovers from an expired link, signs in and creates a first tournament", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const session = testSession();
+  const name = "Sunday Founders Cup";
+  let tournament: typeof seed.tournament | undefined;
+  await context.routeWebSocket(
+    `${backend.replace("https", "wss")}/**`,
+    (socket) => socket.close(),
+  );
+  await context.route(`${backend}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+    };
+    const json = (data: unknown) => route.fulfill({ headers, json: data });
+    if (request.method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers });
+    if (url.pathname === "/auth/v1/otp") {
+      expect(url.searchParams.get("redirect_to")).toBe(
+        `${baseURL}/auth/callback`,
+      );
+      expect(request.postDataJSON()).toMatchObject({
+        email: owner.email,
+        code_challenge: expect.any(String),
+      });
+      return json({});
+    }
+    if (url.pathname === "/auth/v1/token") {
+      expect(url.searchParams.get("grant_type")).toBe("pkce");
+      expect(request.postDataJSON()).toMatchObject({
+        auth_code: "fresh-fixture-code",
+        code_verifier: expect.any(String),
+      });
+      return json(session);
+    }
+    if (url.pathname === "/auth/v1/user") return json(owner);
+    if (url.pathname === "/rest/v1/rpc/create_tournament") {
+      expect(request.headers().authorization).toBe(
+        `Bearer ${session.access_token}`,
+      );
+      const params = request.postDataJSON();
+      expect(params).toMatchObject({ p_name: name, p_id: expect.any(String) });
+      tournament = {
+        ...seed.tournament,
+        name,
+        id: params.p_id,
+        season: params.p_season,
+      };
+      return json(tournament.id);
+    }
+    if (url.pathname === "/rest/v1/tournament_members")
+      return json(tournament ? { role: "admin" } : null);
+    if (url.pathname === "/rest/v1/tournaments")
+      return json(
+        !tournament
+          ? []
+          : url.searchParams.has("id")
+            ? tournament
+            : [tournament],
+      );
+    if (url.pathname === "/rest/v1/rpc/read_tournament")
+      return json({
+        tournament,
+        teams: [],
+        players: [],
+        matches: [],
+        events: [],
+        lineups: [],
+        potm: [],
+        weeklyTeams: [],
+        audit: [],
+        server_time: new Date().toISOString(),
+      });
+    return json([]);
+  });
+
+  await page.goto("/auth/callback#error=access_denied&error_code=otp_expired");
+  await expect(page.getByText("Sign-in needs a fresh email")).toBeVisible();
+  await page.getByRole("button", { name: "Back to sign-in" }).click();
+  await expect(page.getByText(/That sign-in link has expired/)).toBeVisible();
+  await page.getByRole("textbox", { name: "Email address" }).fill(owner.email);
+  await page.getByRole("button", { name: "Send sign-in email" }).click();
+  await expect(page.getByText(/Open the newest sign-in link/)).toBeVisible();
+  await page.goto("/auth/callback?code=fresh-fixture-code");
+  await expect(page.getByText("You’re signed in.")).toBeVisible();
+  await expect(page).toHaveURL("/auth/callback");
+  await page.getByRole("button", { name: "Continue to settings" }).click();
+  await page
+    .getByRole("textbox", { name: "Tournament name", exact: true })
+    .fill(name);
+  await page.getByRole("button", { name: "Create tournament" }).click();
+  await expect(page).toHaveURL("/teams");
+  await page.goto("/settings");
+  await expect(page.getByText("Signed in · admin")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Rename tournament" }),
+  ).toBeVisible();
+});
 
 test("admin renames an ongoing tournament and its viewer sees the new name live", async ({
   page,

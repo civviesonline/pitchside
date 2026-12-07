@@ -64,6 +64,7 @@ type State = {
   revision: number;
   storageRevision: number;
   error: string;
+  authError: string;
   mode: "demo" | "cloud";
 };
 export const useApp = create<State>(() => ({
@@ -79,6 +80,7 @@ export const useApp = create<State>(() => ({
   revision: 0,
   storageRevision: 0,
   error: "",
+  authError: "",
   mode: testFixtures ? "demo" : "cloud",
 }));
 export const cacheKey = testFixtures

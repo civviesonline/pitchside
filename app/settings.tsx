@@ -85,7 +85,7 @@ export default function Settings() {
             <Label>
               {s.userId
                 ? "Signed in · " + (s.role ?? "viewer")
-                : "Scorer sign in"}
+                : "Host or score a match"}
             </Label>
             {s.userId ? (
               <>
@@ -121,8 +121,8 @@ export default function Settings() {
             ) : (
               <>
                 <Body muted>
-                  Viewers need no account. Tournament admins approve scorer
-                  access.
+                  Sign in with your email to create a tournament or score a
+                  match. Viewers can follow without an account.
                 </Body>
                 <Input
                   label="Email address"
@@ -132,10 +132,12 @@ export default function Settings() {
                   placeholder="you@example.com"
                 />
                 <Button
-                  disabled={busy}
+                  disabled={busy || !s.online || email.trim() === ""}
                   onPress={() =>
                     attempt(async () => {
                       setBusy(true);
+                      setMessage("");
+                      useApp.setState({ authError: "" });
                       try {
                         const { error } = await supabase!.auth.signInWithOtp({
                           email: email.trim(),
@@ -148,7 +150,7 @@ export default function Settings() {
                         });
                         if (error) throw error;
                         setMessage(
-                          "Open the sign-in link from your email on this device.",
+                          "Open the newest sign-in link in this browser. If your email includes a code, you can enter it below.",
                         );
                       } finally {
                         setBusy(false);
@@ -156,7 +158,7 @@ export default function Settings() {
                     })
                   }
                 >
-                  Email me a sign-in link
+                  Send sign-in email
                 </Button>
                 <Input
                   label="Email code (if included in your email)"
@@ -167,7 +169,7 @@ export default function Settings() {
                 {code !== "" && (
                   <Button
                     secondary
-                    disabled={busy}
+                    disabled={busy || !s.online || email.trim() === ""}
                     onPress={() =>
                       attempt(async () => {
                         setBusy(true);
@@ -188,6 +190,12 @@ export default function Settings() {
                   >
                     Verify email code
                   </Button>
+                )}
+                {!s.online && <Body muted>Reconnect to sign in.</Body>}
+                {(message || s.authError) !== "" && (
+                  <View accessibilityLiveRegion="polite">
+                    <Body>{message || s.authError}</Body>
+                  </View>
                 )}
               </>
             )}
@@ -351,7 +359,7 @@ export default function Settings() {
           </Button>
         </Card>
       )}
-      {message !== "" && (
+      {s.userId && message !== "" && (
         <Card>
           <Body>{message}</Body>
         </Card>

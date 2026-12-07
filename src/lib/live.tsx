@@ -24,19 +24,43 @@ import { queryClient } from "./query";
 async function authLink(value: string) {
   if (!supabase) return;
   const parsed = new URL(value, window.location.origin);
+  if (parsed.pathname !== "/auth/callback" && parsed.pathname !== "/") return;
+  const fragment = new URLSearchParams(parsed.hash.slice(1));
+  const errorCode =
+    parsed.searchParams.get("error_code") || fragment.get("error_code");
+  const authFailed =
+    errorCode || parsed.searchParams.has("error") || fragment.has("error");
   const code = parsed.searchParams.get("code");
-  if (!code) return;
+  if (!code && !authFailed) return;
+  const recover = "Request a fresh sign-in email in Settings.";
+  const expired = `That sign-in link has expired or was already used. ${recover}`;
+  useApp.setState({ authError: "" });
   try {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error)
+    if (authFailed) {
       useApp.setState({
-        error:
-          "Sign-in could not finish. Request another link or enter the email code in Settings.",
+        authError:
+          errorCode === "otp_expired"
+            ? expired
+            : `Sign-in could not finish. ${recover}`,
       });
+    } else if (code) {
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error)
+        useApp.setState({
+          authError:
+            error.code === "otp_expired"
+              ? expired
+              : `Sign-in could not finish. Open your link in the browser that requested it or enter your email code in Settings.`,
+        });
+    }
   } catch {
-    useApp.setState({ error: "Reconnect to finish signing in." });
+    useApp.setState({
+      authError: `Reconnect to finish signing in. ${recover}`,
+    });
   } finally {
-    window.history.replaceState(null, "", parsed.pathname);
+    if (code && window.location.href === parsed.href) {
+      window.history.replaceState(window.history.state, "", parsed.pathname);
+    }
   }
 }
 export function LiveProvider({ children }: { children: React.ReactNode }) {
@@ -152,8 +176,6 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
             { ...useApp.getState().base, tournament: data[0] },
             () => !useApp.getState().base.tournament.id,
           );
-        else
-          useApp.setState({ error: "Host your first tournament in Settings." });
       });
   }, [ready, mode, id]);
   useQuery({

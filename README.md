@@ -43,9 +43,9 @@ Normal builds require the dedicated Pitchside Supabase URL and publishable key. 
    ```
 
    A legacy anon key also works in the publishable-key field. Never bundle a service-role key or database password.
-3. In Supabase Authentication → URL Configuration, set the Site URL to the published HTTPS origin and allow **that origin followed by `/auth/callback`**. Allow `http://localhost:4173/auth/callback` only for local production-preview testing.
+3. In Supabase Authentication → URL Configuration, set the production Site URL to `https://pitchside-matchday.vercel.app` and add `https://pitchside-matchday.vercel.app/auth/callback` to Redirect URLs. Allow `http://localhost:4173/auth/callback` only for local production-preview testing.
 
-Request a sign-in email on the device/browser that will score. Magic links use PKCE and the original browser's verifier. iPhone Mail may open a separate Safari session instead of the installed PWA; for that case, the app also accepts an **email OTP code**. Include `{{ .Token }}` alongside `{{ .ConfirmationURL }}` in the Supabase Magic Link email template so scorers can enter the code directly in the installed app. No passwords are shared. Supabase's default mail sender is limited and intended for testing; configure your SMTP before inviting real scorers.
+Request a sign-in email from Settings on the browser or installed app that will score. Use the newest link in that same browser because the link needs its PKCE verifier. If the link expires, request a fresh email. Pitchside also accepts an email code when the template includes one. For code-based sign-in, configure custom SMTP and include `{{ .Token }}` in the Confirm sign up and Magic link or OTP templates. Codes work in the installed app even if the email opens in a different browser.
 
 After sign-in, Settings → Create tournament makes its creator admin. Other scorers sign in and share their user ID from Settings; the admin grants scorer access for that tournament. Viewers need no login.
 
