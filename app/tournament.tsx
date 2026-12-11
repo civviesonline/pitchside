@@ -13,6 +13,10 @@ import {
   Title,
   styles,
 } from "../src/components/ui";
+import {
+  CompetitionSchedule,
+  CompetitionSetup,
+} from "../src/components/competition-schedule";
 import { FanHubShare } from "../src/components/fan-hub-share";
 import { SideSizePicker } from "../src/components/side-size-picker";
 import { TournamentPicker } from "../src/components/tournament-picker";
@@ -29,9 +33,10 @@ import {
 } from "../src/state/store";
 
 export default function TournamentScreen() {
-  const { create, edit } = useLocalSearchParams<{
+  const { create, edit, schedule } = useLocalSearchParams<{
     create?: string;
     edit?: string;
+    schedule?: string;
   }>();
   const data = useData();
   const { tournament } = data;
@@ -42,6 +47,8 @@ export default function TournamentScreen() {
   const active = Boolean(tournament.id && !tournament.is_sunday_match);
   const creating = create === "1";
   const editing = edit === "1";
+  const scheduling = schedule === "1";
+  const admin = Boolean(user && role === "admin" && !demo);
   const details = tournament.details ?? {};
   return (
     <Page>
@@ -51,10 +58,27 @@ export default function TournamentScreen() {
           ? "Host a tournament"
           : editing
             ? "Edit tournament profile"
-            : "Tournament"}
+            : scheduling
+              ? tournament.name
+              : "Tournament"}
       </Title>
       {!ready ? (
         <Body muted>Loading Pitchside…</Body>
+      ) : scheduling ? (
+        active && tournament.competition ? (
+          <CompetitionSchedule
+            data={data}
+            plan={tournament.competition}
+            onMatch={(id) => router.push(`/match/${id}`)}
+          />
+        ) : active && admin ? (
+          <CompetitionSetup key={tournament.id} data={data} />
+        ) : (
+          <Body muted>
+            A tournament admin can publish a league schedule or knockout bracket
+            here.
+          </Body>
+        )
       ) : creating || editing ? (
         creating && !user ? (
           <Button onPress={() => router.push("/settings")}>
@@ -109,7 +133,19 @@ export default function TournamentScreen() {
                   <Body>{details.rules}</Body>
                 </>
               )}
-              <Button onPress={() => router.push(`/follow/${tournament.id}`)}>
+              {(admin || tournament.competition) && (
+                <Button onPress={() => router.push("/tournament?schedule=1")}>
+                  {tournament.competition?.format === "knockout"
+                    ? "View knockout bracket"
+                    : tournament.competition
+                      ? "View league schedule"
+                      : "Set up competition schedule"}
+                </Button>
+              )}
+              <Button
+                secondary={Boolean(admin || tournament.competition)}
+                onPress={() => router.push(`/follow/${tournament.id}`)}
+              >
                 Open fan hub
               </Button>
               <Button secondary onPress={() => router.replace("/")}>

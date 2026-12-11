@@ -11,6 +11,7 @@ import {
   styles,
 } from "../../src/components/ui";
 import { useData, useApp, actor } from "../../src/state/store";
+import { CompetitionSchedule } from "../../src/components/competition-schedule";
 import { TournamentShare } from "../../src/components/tournament-share";
 import {
   tournamentStandings,
@@ -31,6 +32,10 @@ export default function Table() {
       tab === "Assists" ? "assists" : "goals",
       !pending,
     );
+  const knockout =
+    d.tournament.competition?.format === "knockout"
+      ? d.tournament.competition
+      : null;
   const max = Math.max(
     1,
     ...leaders.map((p) => (tab === "Assists" ? p.assists : p.goals)),
@@ -82,12 +87,18 @@ export default function Table() {
         {["Standings", "Top scorers", "Assists"].map((x) => (
           <View style={{ flex: 1 }} key={x}>
             <Chip selected={x === tab} onPress={() => setTab(x)}>
-              {x}
+              {x === "Standings" && knockout ? "Bracket" : x}
             </Chip>
           </View>
         ))}
       </View>
-      {tab === "Standings" ? (
+      {tab === "Standings" && knockout ? (
+        <CompetitionSchedule
+          data={d}
+          plan={knockout}
+          onMatch={(id) => router.push(`/match/${id}`)}
+        />
+      ) : tab === "Standings" ? (
         <>
           <View style={[styles.row, { paddingHorizontal: 10 }]}>
             <Text style={rank}>#</Text>

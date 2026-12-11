@@ -1,5 +1,6 @@
 """Runs only against the dedicated disposable local PostgreSQL cluster."""
 import json
+from datetime import datetime
 from pathlib import Path
 import subprocess
 import uuid
@@ -377,6 +378,112 @@ try:
     assert json.loads(anon(f"select public.team_registration_info('{expired}')"))['status']=='expired'
     anon(submit(expired,'Expired team','EXP',roster),fail=True)
     print('PASS: private captain links, one submission, 15 players and crest published on approval, permissions, expiry and revocation')
+    def new_competition_tournament(size):
+        tournament_id = str(uuid.uuid4())
+        team_ids = [str(uuid.uuid4()) for _ in range(size)]
+        auth(f"select public.create_tournament('{tournament_id}','Schedule test','2026')")
+        auth(f"select public.assign_scorer('{tournament_id}','{scorer}','scorer')")
+        for index, team_id in enumerate(team_ids):
+            setup = json.dumps(dict(id=team_id, name=f"Team {index+1}", short_code=f"T{index+1}"))
+            auth(f"select public.apply_operation(gen_random_uuid(),'{tournament_id}','team.save','{setup}')")
+        return tournament_id, team_ids
+
+    def schedule_call(tournament_id, request_id, team_ids, format, publish=True, **changes):
+        setup = dict(format=format, team_ids=team_ids, pitch="Main Pitch", legs=1,
+                     first_kickoff="2027-01-03T14:00:00", timezone="Africa/Lagos",
+                     round_days=0, turnaround_minutes=5, shuffled=False)
+        setup.update(changes)
+        return (f"select public.schedule_competition('{tournament_id}','{request_id}',"
+                f"'{json.dumps(setup)}',{str(publish).lower()})")
+
+    def match_op(tournament_id, kind, payload, operation_id=None):
+        return (f"select public.apply_operation('{operation_id or uuid.uuid4()}','{tournament_id}',"
+                f"'{kind}','{json.dumps(payload)}')")
+
+    def finish_match(tournament_id, fixture, home, away, **details):
+        return match_op(tournament_id, "match.finish", dict(
+            id=fixture["match_id"], home_score=home, away_score=away, elapsed_ms=0,
+            added_played_ms=0, manual_only=True, goals=[], attributions=[], **details))
+
+    league, league_teams = new_competition_tournament(5)
+    legacy_id, request_id = str(uuid.uuid4()), str(uuid.uuid4())
+    auth(match_op(league, "match.save", dict(
+        id=legacy_id, home_team_id=league_teams[0], away_team_id=league_teams[-1],
+        kickoff_at="2027-01-02T15:00:00Z", pitch="Other Pitch")))
+    auth(finish_match(league, {"match_id": legacy_id}, 3, 1))
+    auth(schedule_call(league, request_id, [*league_teams[:4], a], "league"), fail=True)
+    auth(schedule_call(league, request_id, [*league_teams[:4], league_teams[0]], "league"), fail=True)
+    preview_call = schedule_call(league, request_id, league_teams, "league", False)
+    preview = json.loads(auth(preview_call))
+    assert len(preview["fixtures"]) == 10
+    assert q(f"select count(*) from public.matches where tournament_id='{league}'") == "1"
+    assert q(f"select competition is null from public.tournaments where id='{league}'") == "t"
+    publish = schedule_call(league, request_id, league_teams, "league")
+    anon_call = "set role anon;" + publish
+    q(anon_call, fail=True)
+    auth(publish, user=scorer, fail=True)
+    league_plan = json.loads(auth(publish))
+    fixtures = league_plan["fixtures"]
+    assert len(fixtures) == len({frozenset((f["home_team_id"],f["away_team_id"])) for f in fixtures}) == 10
+    assert len({f["round"] for f in fixtures}) == 5
+    for round_id in range(1,6):
+        teams_in_round = [f[key] for f in fixtures if f["round"] == round_id for key in ("home_team_id","away_team_id")]
+        assert len(teams_in_round) == len(set(teams_in_round)) == 4
+    assert any(f["match_id"] == legacy_id for f in fixtures)
+    assert sum(r["points"] for r in json.loads(anon(f"select public.read_tournament('{league}')"))["serverStandings"]) == 3
+    assert json.loads(auth(publish)) == league_plan
+    auth(schedule_call(league, request_id, league_teams, "league", legs=2), fail=True)
+    auth(schedule_call(league, str(uuid.uuid4()), league_teams, "league"), fail=True)
+    assert q(f"select count(*) from public.matches where tournament_id='{league}'") == "10"
+
+    double, double_teams = new_competition_tournament(4)
+    double_plan = json.loads(auth(schedule_call(
+        double, str(uuid.uuid4()), double_teams, "league", legs=2, round_days=7,
+        timezone="America/New_York", first_kickoff="2027-03-07T14:00:00"
+    )))
+    assert len({(f["home_team_id"],f["away_team_id"]) for f in double_plan["fixtures"]}) == 12
+    assert datetime.fromisoformat(double_plan["fixtures"][0]["kickoff_at"]) == datetime.fromisoformat("2027-03-07T19:00:00Z")
+    assert datetime.fromisoformat(double_plan["fixtures"][2]["kickoff_at"]) == datetime.fromisoformat("2027-03-14T18:00:00Z")
+    print("PASS: league home and away, odd-team rest rounds, reuse, local kickoffs and idempotent admin publishing")
+
+    cup, cup_teams = new_competition_tournament(5)
+    cup_plan = json.loads(auth(schedule_call(cup, str(uuid.uuid4()), cup_teams, "knockout")))
+    auth(f"select public.apply_matchday_operation(gen_random_uuid(),'{cup}','match.patch','{{}}')", fail=True)
+    slots = cup_plan["fixtures"]
+    assert len(slots) == 7
+    assert sum(f["match_id"] is None and f["winner_team_id"] is not None for f in slots) == 3
+    assert q(f"select count(*) from public.matches where tournament_id='{cup}'") == "2"
+    opening = next(f for f in slots if f["round"] == 1 and f["match_id"])
+    auth(finish_match(cup, opening, 1, 1), user=scorer, fail=True)
+    auth(finish_match(cup, opening, 1, 1, shootout_winner_id=a), user=scorer, fail=True)
+    auth(finish_match(cup, opening, 1, 1, shootout_winner_id=opening["away_team_id"]), user=other, fail=True)
+    assert q(f"select status from public.matches where id='{opening['match_id']}'") == "scheduled"
+    auth(finish_match(cup, opening, 1, 1, shootout_winner_id=opening["away_team_id"]), user=scorer)
+    assert q(f"select home_score::text||away_score::text from public.matches_v where id='{opening['match_id']}'") == "11"
+    auth(match_op(cup, "match.patch", dict(id=opening["match_id"], score_override_home=2, score_override_away=1)),
+         user=scorer, fail=True)
+
+    def cup_snapshot():
+        return json.loads(anon(f"select public.read_tournament('{cup}')"))
+    cup_data = cup_snapshot()
+    assert cup_data["serverStandings"] == []
+    assert len(cup_data["matches"]) == 3
+    updated_slots = cup_data["tournament"]["competition"]["fixtures"]
+    decided = next(f for f in updated_slots if f["match_id"] == opening["match_id"])
+    assert decided["decided_on_penalties"] and decided["winner_team_id"] == opening["away_team_id"]
+    semis = [f for f in updated_slots if f["round"] == 2]
+    assert any(opening["away_team_id"] in (f["home_team_id"], f["away_team_id"]) for f in semis)
+    for semi in semis:
+        op = finish_match(cup, semi, 2, 0)
+        auth(op, user=scorer)
+        assert json.loads(auth(op, user=scorer))["duplicate"]
+    final = cup_snapshot()["tournament"]["competition"]["fixtures"][-1]
+    assert set((final["home_team_id"], final["away_team_id"])) == {f["home_team_id"] for f in semis}
+    auth(finish_match(cup, final, 0, 1), user=scorer)
+    assert cup_snapshot()["tournament"]["competition"]["fixtures"][-1]["winner_team_id"] == final["away_team_id"]
+    assert len(cup_snapshot()["matches"]) == 4
+    print("PASS: knockout byes, scorer authorization, penalties, immutable advancement, retries and public champion")
+
     seed_id=json.loads((ROOT/'src/data/seed.json').read_text())['tournament']['id']
     # A separate sample tournament: no existing test/real tournament is changed.
     seed=(ROOT/'supabase/seed.sql').read_text()

@@ -102,6 +102,24 @@ export type TournamentDetails = {
   team_target?: number;
   players_per_side?: number;
 };
+export type CompetitionFixture = {
+  round: number;
+  position: number;
+  match_id: string | null;
+  home_team_id: string | null;
+  away_team_id: string | null;
+  kickoff_at: string | null;
+  winner_team_id: string | null;
+  decided_on_penalties?: boolean;
+};
+export type Competition = {
+  id: string;
+  format: "league" | "knockout";
+  team_ids: string[];
+  pitch: string;
+  legs: number;
+  fixtures: CompetitionFixture[];
+};
 export type Tournament = {
   id: string;
   is_sunday_match?: boolean;
@@ -111,6 +129,7 @@ export type Tournament = {
   default_duration_minutes: number;
   halftime_minutes: number;
   details?: TournamentDetails;
+  competition?: Competition | null;
 };
 export type Snapshot = {
   tournament: Tournament;

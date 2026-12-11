@@ -142,6 +142,15 @@ export default function Report() {
         setBusy(false);
       }
     });
+  const competition = d.tournament.competition;
+  const knockoutFixture =
+    competition?.format === "knockout"
+      ? competition.fixtures.find((fixture) => fixture.match_id === m.id)
+      : undefined;
+  const shootoutWinner =
+    knockoutFixture?.decided_on_penalties && s.home === s.away
+      ? teamFor(d, knockoutFixture.winner_team_id ?? "")?.name
+      : undefined;
   return (
     <Page>
       <Back />
@@ -162,9 +171,13 @@ export default function Report() {
       <Card>
         <Label>Full-time summary</Label>
         <Body>
-          {s.home === s.away
-            ? "Draw"
-            : `${teamFor(d, s.home > s.away ? m.home_team_id : m.away_team_id)?.name} win`}
+          {shootoutWinner
+            ? `${shootoutWinner} win on penalties`
+            : s.home === s.away
+              ? knockoutFixture
+                ? "Awaiting bracket confirmation"
+                : "Draw"
+              : `${teamFor(d, s.home > s.away ? m.home_team_id : m.away_team_id)?.name} win`}
         </Body>
         <Body muted>
           {s.home + s.away} goals · {cards} cards · {substitutions}{" "}

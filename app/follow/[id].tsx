@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import Radio from "lucide-react-native/icons/radio";
+import { CompetitionSchedule } from "../../src/components/competition-schedule";
 import { FanHubShare } from "../../src/components/fan-hub-share";
 import { EventRow, Fixture, Scoreboard } from "../../src/components/match";
 import {
@@ -24,7 +25,8 @@ import type { Match, Snapshot } from "../../src/domain/types";
 import { useFanHub } from "../../src/lib/fan-hub";
 import { C, F } from "../../src/lib/theme";
 
-const sections = ["Matches", "Standings", "Top scorers"] as const;
+type FanSection =
+  "Matches" | "Standings" | "Schedule" | "Bracket" | "Top scorers";
 
 export default function FanHubRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -76,7 +78,14 @@ function FanHub({
   hub: ReturnType<typeof useFanHub>;
 }) {
   const { tournament } = data;
-  const [section, setSection] = useState<(typeof sections)[number]>("Matches");
+  const [section, setSection] = useState<FanSection>("Matches");
+  const plan = tournament.competition;
+  const sections: FanSection[] =
+    plan?.format === "knockout"
+      ? ["Matches", "Bracket", "Top scorers"]
+      : plan
+        ? ["Matches", "Schedule", "Standings", "Top scorers"]
+        : ["Matches", "Standings", "Top scorers"];
   const [opened, setOpened] = useState("");
   const current = data.matches.find((match) => match.id === opened);
   const live = data.matches.filter((match) => match.status === "live");
@@ -163,6 +172,15 @@ function FanHub({
       </View>
       {section === "Standings" ? (
         <FanStandings data={data} />
+      ) : (section === "Schedule" || section === "Bracket") && plan ? (
+        <CompetitionSchedule
+          data={data}
+          plan={plan}
+          onMatch={(id) => {
+            setOpened(id);
+            setSection("Matches");
+          }}
+        />
       ) : section === "Top scorers" ? (
         <FanScorers data={data} />
       ) : current ? (

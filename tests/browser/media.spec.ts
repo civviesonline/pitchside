@@ -1,7 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import seed from "../../src/data/seed.json";
-import type { TournamentDetails } from "../../src/domain/types";
+import type {
+  Competition,
+  Match,
+  Snapshot,
+  TournamentDetails,
+} from "../../src/domain/types";
 
 const backend = "https://pitchside-browser-fixture.supabase.co";
 const owner = {
@@ -1448,4 +1453,196 @@ test("registers Sunday players, confirms dues and prepares a private WhatsApp re
     .getByRole("button", { name: "Create exhibition match", exact: true })
     .click();
   await expect(page).toHaveURL(/\/match\//);
+});
+
+test("publishes a mobile knockout preview and shows a shootout winner advancing in the public fan hub", async ({
+  page,
+  context,
+  browser,
+  baseURL,
+}) => {
+  const teams = seed.teams.slice(0, 3);
+  const [home, away, bye] = teams;
+  const opener: Match = {
+    ...seed.matches.find((match) => match.status === "scheduled")!,
+    home_team_id: home.id,
+    away_team_id: away.id,
+    score_override_home: null,
+    score_override_away: null,
+    status: "scheduled",
+    timer_state: "not_started",
+    format: "two_halves",
+  };
+  const final = {
+    ...opener,
+    id: "b04017b7-3a1c-46ab-b004-9a43e0905d54",
+    home_team_id: home.id,
+    away_team_id: bye.id,
+    kickoff_at: "2027-01-10T14:00:00Z",
+  };
+  const snapshot: Snapshot = {
+    ...seed,
+    tournament: {
+      ...seed.tournament,
+      name: "Community Cup",
+      default_format: "two_halves",
+    },
+    teams,
+    players: [],
+    matches: [],
+    events: [],
+    lineups: [],
+    potm: [],
+    weeklyTeams: [],
+    audit: [],
+  };
+  let previewId: string | undefined;
+  let finished = false;
+  async function routeBackend(session: typeof context) {
+    await session.routeWebSocket(
+      `${backend.replace("https", "wss")}/**`,
+      (socket) => socket.close(),
+    );
+    await session.route(`${backend}/**`, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const headers = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "*",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+      };
+      const json = (data: unknown) => route.fulfill({ headers, json: data });
+      if (request.method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      if (path === "/auth/v1/user") return json(owner);
+      if (path === "/rest/v1/tournament_members")
+        return json({ role: "admin" });
+      if (path === "/rest/v1/tournaments") return json([snapshot.tournament]);
+      if (path === "/rest/v1/rpc/read_tournament")
+        return json({ ...snapshot, server_time: new Date().toISOString() });
+      if (path === "/rest/v1/rpc/schedule_competition") {
+        const params = request.postDataJSON();
+        expect(params.p_setup).toMatchObject({
+          format: "knockout",
+          team_ids: teams.map((team) => team.id).sort(),
+        });
+        const fixture = {
+          round: 1,
+          position: 1,
+          home_team_id: home.id,
+          away_team_id: away.id,
+          match_id: opener.id,
+          kickoff_at: opener.kickoff_at,
+          winner_team_id: null,
+        };
+        const plan: Competition = {
+          id: params.p_id,
+          format: "knockout",
+          team_ids: params.p_setup.team_ids,
+          legs: 1,
+          pitch: params.p_setup.pitch,
+          fixtures: [
+            fixture,
+            {
+              ...fixture,
+              position: 2,
+              home_team_id: bye.id,
+              away_team_id: null,
+              match_id: null,
+              kickoff_at: null,
+              winner_team_id: bye.id,
+            },
+            {
+              ...fixture,
+              round: 2,
+              match_id: final.id,
+              home_team_id: null,
+              away_team_id: bye.id,
+              kickoff_at: final.kickoff_at,
+            },
+          ],
+        };
+        if (params.p_publish) {
+          expect(params.p_id).toBe(previewId);
+          snapshot.tournament.competition = plan;
+          snapshot.matches = [opener];
+        } else previewId = params.p_id;
+        return json(plan);
+      }
+      if (path === "/rest/v1/rpc/apply_operation") {
+        const operation = request.postDataJSON();
+        expect(operation).toMatchObject({
+          p_kind: "match.finish",
+          p_payload: {
+            id: opener.id,
+            home_score: 0,
+            away_score: 0,
+            shootout_winner_id: home.id,
+          },
+        });
+        finished = true;
+        const plan = snapshot.tournament.competition!;
+        plan.fixtures[0] = {
+          ...plan.fixtures[0],
+          winner_team_id: home.id,
+          decided_on_penalties: true,
+        };
+        plan.fixtures[2] = { ...plan.fixtures[2], home_team_id: home.id };
+        snapshot.matches = [
+          { ...opener, status: "finished", timer_state: "ended", period: 3 },
+          final,
+        ];
+        return json({ id: operation.p_id });
+      }
+      return json([]);
+    });
+  }
+
+  await signInTestAdmin(page);
+  await routeBackend(context);
+  await page.goto("/tournament");
+  const setup = page.getByRole("button", {
+    name: "Set up competition schedule",
+  });
+  const skip = page.getByRole("button", { name: "Skip intro" });
+  await expect(setup.or(skip).first()).toBeVisible();
+  if (await skip.isVisible()) await skip.click();
+  await setup.click();
+  await page.getByRole("button", { name: "Knockout", exact: true }).click();
+  await page.getByRole("button", { name: "Preview schedule" }).click();
+  await expect(page.getByText("Bye · advances")).toBeVisible();
+  await expect(page.getByText("Awaiting winners")).toBeVisible();
+  await page.getByRole("button", { name: "Publish knockout bracket" }).click();
+  await page
+    .getByRole("button", { name: `Open ${home.name} vs ${away.name}` })
+    .click();
+  await page.getByRole("button", { name: "Record result" }).click();
+  await expect(
+    page.getByRole("button", { name: "Confirm full time" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: home.name, exact: true }).click();
+  await page.getByRole("button", { name: "Confirm full time" }).click();
+  await expect.poll(() => finished).toBe(true);
+  await expect(
+    page.getByText(`${home.name} win on penalties`).filter({ visible: true }),
+  ).toBeVisible();
+
+  const viewer = await browser.newContext({
+    baseURL,
+    viewport: { width: 393, height: 852 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    await routeBackend(viewer);
+    const fan = await viewer.newPage();
+    await fan.goto(`/follow/${snapshot.tournament.id}`);
+    await fan.getByRole("button", { name: "Bracket", exact: true }).click();
+    await expect(fan.getByText(`${home.name} win on penalties`)).toBeVisible();
+    await expect(
+      fan.getByRole("button", { name: `Open ${home.name} vs ${bye.name}` }),
+    ).toBeVisible();
+  } finally {
+    await viewer.close();
+  }
 });

@@ -48,7 +48,14 @@ export function eventTimeLabel(event: MatchEvent) {
   return event.recorded_at_full_time ? "FT" : `${event.minute}′`;
 }
 export function standings(data: Snapshot) {
+  const plan = data.tournament.competition;
+  if (plan?.format === "knockout") return [];
+  const includedMatches = plan
+    ? new Set(plan.fixtures.map((fixture) => fixture.match_id))
+    : undefined;
+  const teams = plan ? new Set(plan.team_ids) : undefined;
   return data.teams
+    .filter((team) => !teams || teams.has(team.id))
     .map((t) => {
       let played = 0,
         won = 0,
@@ -59,6 +66,7 @@ export function standings(data: Snapshot) {
       for (const m of data.matches) {
         if (
           m.status !== "finished" ||
+          (includedMatches && !includedMatches.has(m.id)) ||
           ![m.home_team_id, m.away_team_id].includes(t.id)
         )
           continue;

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { View } from "react-native";
-import { Body, Button, Input, Label, Sheet, styles } from "./ui";
+import { Body, Button, Chip, Input, Label, Sheet, styles } from "./ui";
 import {
   clockAction,
   eligible,
@@ -30,6 +30,7 @@ export function FullTimeResult({
   const current = score(match, data.events);
   const [home, setHome] = useState(String(current.home));
   const [away, setAway] = useState(String(current.away));
+  const [shootoutWinner, setShootoutWinner] = useState("");
   const [assignNames, setAssignNames] = useState(false);
   const [scorers, setScorers] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
@@ -51,6 +52,15 @@ export function FullTimeResult({
     },
   ];
   const valid = sides.every((side) => side.total !== null);
+  const tiedKnockout =
+    valid &&
+    home !== "" &&
+    sides[0].total === sides[1].total &&
+    data.tournament.competition?.format === "knockout" &&
+    data.tournament.competition.fixtures.some(
+      (fixture) => fixture.match_id === match.id,
+    );
+  const canFinish = valid && (!tiedKnockout || Boolean(shootoutWinner));
   const manualOnly = valid && sides.some((side) => side.total! < side.tracked);
   const sections = sides.map((side) => ({
     ...side,
@@ -76,7 +86,7 @@ export function FullTimeResult({
     );
 
   async function save() {
-    if (!valid || saving.current) return;
+    if (!canFinish || saving.current) return;
     saving.current = true;
     setBusy(true);
     setMessage("");
@@ -90,6 +100,7 @@ export function FullTimeResult({
         elapsed_ms: result.elapsed_ms,
         added_played_ms: result.added_played_ms,
         manual_only: manualOnly,
+        ...(tiedKnockout ? { shootout_winner_id: shootoutWinner } : {}),
         goals: manualOnly
           ? []
           : sections.flatMap((side) =>
@@ -138,6 +149,25 @@ export function FullTimeResult({
           </View>
         ))}
       </View>
+      {tiedKnockout && (
+        <View style={{ gap: 8 }}>
+          <Label>Penalty shootout winner</Label>
+          <Body muted>
+            The shootout winner advances. Tie goals stay as entered.
+          </Body>
+          <View style={styles.wrap}>
+            {sections.map((side) => (
+              <Chip
+                key={side.id}
+                selected={shootoutWinner === side.id}
+                onPress={() => setShootoutWinner(side.id)}
+              >
+                {side.name}
+              </Chip>
+            ))}
+          </View>
+        </View>
+      )}
       {manualOnly && (
         <Body muted>
           The final score is lower than the goal log. It will count in the
@@ -209,7 +239,7 @@ export function FullTimeResult({
           );
         })}
       {message && <Body>{message}</Body>}
-      <Button disabled={!valid || busy} onPress={() => void save()}>
+      <Button disabled={!canFinish || busy} onPress={() => void save()}>
         {busy ? "Saving result…" : "Confirm full time"}
       </Button>
     </Sheet>
