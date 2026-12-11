@@ -750,6 +750,33 @@ test("uploads live match photos and carries them into the viewer gallery and pho
     });
   }
 
+  const voicePayloads: { kind: string; tournament: string; audio: string }[] =
+    [];
+  await page.route("**/api/pitchside-assist", async (route) => {
+    const data = route.request().postDataJSON();
+    voicePayloads.push(data);
+    return route.fulfill({ json: { text: "Goal for home, 19th minute" } });
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      configurable: true,
+      value: async () => {
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        const destination = context.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        const [track] = destination.stream.getAudioTracks();
+        const stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          oscillator.stop();
+          void context.close();
+        };
+        return destination.stream;
+      },
+    });
+  });
   await routeBackend(context);
   await signInTestAdmin(page);
   await page.goto(`/team/${team.id}`);
@@ -794,6 +821,29 @@ test("uploads live match photos and carries them into the viewer gallery and pho
     .toBeGreaterThan(0);
 
   await page.goto(`/match/${match.id}`);
+  await page
+    .getByRole("button", { name: "Voice scoring", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Record voice command" }).click();
+  const stopVoice = page.getByRole("button", { name: "Stop recording" });
+  await expect(stopVoice).toBeVisible();
+  // The scorer speaks for a moment before stopping the recording.
+  await page.waitForTimeout(500);
+  await stopVoice.click();
+  await expect(page.getByLabel("Voice command or transcript")).toHaveValue(
+    "Goal for home, 19th minute",
+  );
+  await expect(page.getByLabel("Goal minute")).toHaveValue("19");
+  expect(voicePayloads).toHaveLength(1);
+  expect(voicePayloads[0]).toMatchObject({
+    kind: "transcribe",
+    tournament: snapshot.tournament.id,
+  });
+  expect(Buffer.from(voicePayloads[0].audio, "base64").length).toBeGreaterThan(
+    200,
+  );
+  await page.getByRole("button", { name: "Close Voice scoring" }).click();
+
   await page.getByRole("button", { name: "Open live match photos" }).click();
   await expect(
     page.getByText("Live match photos", { exact: true }),
@@ -842,6 +892,39 @@ test("uploads live match photos and carries them into the viewer gallery and pho
   );
   await page
     .getByRole("button", { name: "Close Your PDF is ready", exact: true })
+    .click();
+
+  await page.getByRole("button", { name: "Customize photo book" }).click();
+  const editor = page
+    .getByRole("dialog")
+    .filter({ hasText: "Customize photo book" });
+  await editor.getByLabel("Caption for photo 2").fill("Saturday Cup cover");
+  await editor
+    .getByRole("button", { name: "Cover", exact: true })
+    .nth(1)
+    .click();
+  await editor
+    .getByRole("button", { name: "Included", exact: true })
+    .last()
+    .click();
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "canShare", {
+      value: () => false,
+      configurable: true,
+    }),
+  );
+  const customDownload = page.waitForEvent("download", { timeout: 20_000 });
+  await editor
+    .getByRole("button", { name: "Share or download photo book" })
+    .click();
+  const customBook = (
+    await readFile((await (await customDownload).path())!)
+  ).toString("latin1");
+  expect(customBook).toContain("Saturday Cup cover");
+  expect(customBook).toContain("Match photos | 6 of 6");
+  expect(customBook).not.toContain("Match photos | 7 of 7");
+  await editor
+    .getByRole("button", { name: "Close Customize photo book" })
     .click();
 
   const viewer = await browser.newContext({
@@ -1437,6 +1520,24 @@ test("registers Sunday players, confirms dues and prepares a private WhatsApp re
     page.getByRole("button", { name: "Record payment for Sunday Captain" }),
   ).toBeVisible();
   await expect(updatedReceipt).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Draft dues reminder for Sunday Captain" })
+    .click();
+  await expect(page.getByLabel("Reminder message")).toHaveValue(
+    /Sunday Captain.*December 2026.*NGN 1,500/s,
+  );
+  await page.getByRole("button", { name: "Open WhatsApp reminder" }).click();
+  const reminderURL = new URL(
+    (await page.evaluate(() =>
+      (window as Window & { __receiptLinks?: string[] }).__receiptLinks?.at(-1),
+    ))!,
+  );
+  expect(reminderURL.pathname).toBe("/2348010000001");
+  expect(reminderURL.searchParams.get("text")).toContain("monthly dues");
+  expect(reminderURL.searchParams.get("text")).toContain("pending");
+  await page
+    .getByRole("button", { name: "Close Review dues reminder" })
+    .click();
 
   await page.getByRole("button", { name: "Back to Exhibition" }).click();
   await expect(
@@ -1630,6 +1731,23 @@ test("publishes a mobile knockout, advances a shootout winner and manages squads
     });
   }
 
+  const assistance: string[] = [];
+  await page.route("**/api/pitchside-assist", async (route) => {
+    const request = route.request();
+    expect(request.headers().authorization).toMatch(/^Bearer /);
+    const payload = request.postDataJSON();
+    expect(payload.tournament).toBe(snapshot.tournament.id);
+    assistance.push(payload.kind);
+    if (payload.kind === "recap") {
+      expect(payload.text).toContain("win on penalties");
+      return route.fulfill({
+        json: { text: `${home.name} advance after a goalless draw.` },
+      });
+    }
+    expect(payload.kind).toBe("roster");
+    expect(payload.image).toMatch(/^\/9j\//);
+    return route.fulfill({ json: { text: registeredNames.join("\n") } });
+  });
   await signInTestAdmin(page);
   await routeBackend(context);
   await page.goto("/tournament");
@@ -1659,6 +1777,25 @@ test("publishes a mobile knockout, advances a shootout winner and manages squads
     page.getByText(`${home.name} win on penalties`).filter({ visible: true }),
   ).toBeVisible();
 
+  await page.getByRole("button", { name: "Draft match recap" }).click();
+  await expect(page.getByLabel("Match recap draft")).toHaveValue(
+    /win on penalties/,
+  );
+  await page.getByRole("button", { name: "Polish with AI" }).click();
+  await expect(page.getByLabel("Match recap draft")).toHaveValue(
+    /advance after a goalless draw/,
+  );
+  await page.getByRole("button", { name: "Close Match recap" }).click();
+  await page.goto("/");
+  const roundup = page.getByRole("button", { name: "Draft matchday roundup" });
+  await expect(roundup.or(skip).first()).toBeVisible();
+  if (await skip.isVisible()) await skip.click();
+  await roundup.click({ timeout: 12000 });
+  await expect(page.getByLabel("Matchday roundup draft")).toHaveValue(
+    new RegExp(`${home.name} 0–0 ${away.name}`),
+  );
+  await page.getByRole("button", { name: "Close Matchday roundup" }).click();
+
   await page.goto("/teams");
   await expect(
     page.getByRole("button", { name: "Team registrations" }),
@@ -1671,9 +1808,11 @@ test("publishes a mobile knockout, advances a shootout winner and manages squads
   await page.getByRole("button", { name: "Add team", exact: true }).click();
   await page.getByLabel("Team name", { exact: true }).fill("New Sunday Squad");
   await page.getByLabel("Short code (1–5 characters)").fill("nss");
-  await page
-    .getByLabel("Player names (optional)")
-    .fill(registeredNames.join("\n"));
+  await page.locator('input[type="file"]').setInputFiles(image(15));
+  await expect(page.getByLabel("Player names (optional)")).toHaveValue(
+    registeredNames.join("\n"),
+  );
+  expect(assistance).toEqual(["recap", "roster"]);
   await page.getByRole("button", { name: "Add team and 18 players" }).click();
   await expect.poll(() => registeredTeamId).not.toBe("");
   await expect(

@@ -23,6 +23,7 @@ import {
 } from "../../src/components/ui";
 import { Scoreboard, EventRow } from "../../src/components/match";
 import { MatchGallery } from "../../src/components/media";
+import { VoiceGoal } from "../../src/components/voice-goal";
 import { FullTimeResult } from "../../src/components/full-time-result";
 import { TournamentShare } from "../../src/components/tournament-share";
 import { matchShare } from "../../src/lib/tournament-share";
@@ -60,6 +61,7 @@ export default function LiveScorer() {
   const [alertSettings, setAlertSettings] = useState(false);
   const [photosOpen, setPhotosOpen] = useState(false);
   const [fullTime, setFullTime] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [vibration, setVibration] = useState(true);
   const [flashlight, setFlashlight] = useState(false);
   const [checkingTorch, setCheckingTorch] = useState(false);
@@ -110,27 +112,30 @@ export default function LiveScorer() {
     attempt(() =>
       dispatch("match.patch", { id: m.id, ...clockAction(m, a, now) }),
     );
-  const addGoal = (team: string) =>
-    attempt(async () => {
-      if (s.manual)
-        throw Error("Clear the manual score override before logging goals.");
-      const eventId = newId();
-      await dispatch("event.add", {
-        id: eventId,
-        match_id: m.id,
-        team_id: team,
-        type: "goal",
-        minute: t.minute,
-        period: m.half,
-      });
-      setGoal(eventId);
-      setToast(eventId);
-      if (m.status === "live") {
-        setCelebration(teamFor(d, team)?.name ?? "Goal");
-        if (vibration) haptic("goal");
-        if (flashlight) void goalTorch(true, camera.current?.signal);
-      }
+  const addGoal = async (
+    team: string,
+    voice?: { player: string; minute: number },
+  ) => {
+    if (s.manual)
+      throw Error("Clear the manual score override before logging goals.");
+    const eventId = newId();
+    await dispatch("event.add", {
+      id: eventId,
+      match_id: m.id,
+      team_id: team,
+      type: "goal",
+      minute: voice?.minute ?? t.minute,
+      period: m.half,
+      ...(voice?.player ? { player_id: voice.player } : {}),
     });
+    if (!voice) setGoal(eventId);
+    setToast(eventId);
+    if (m.status === "live") {
+      setCelebration(teamFor(d, team)?.name ?? "Goal");
+      if (vibration) haptic("goal");
+      if (flashlight) void goalTorch(true, camera.current?.signal);
+    }
+  };
   const undo = (eventId: string) =>
     attempt(async () => {
       await dispatch("event.delete", { id: eventId, match_id: m.id });
@@ -313,7 +318,7 @@ export default function LiveScorer() {
                     key={team}
                     accessibilityRole="button"
                     accessibilityLabel={"Goal for " + teamFor(d, team)?.name}
-                    onPress={() => addGoal(team)}
+                    onPress={() => attempt(() => addGoal(team))}
                     style={({ pressed }) => ({
                       flex: 1,
                       minHeight: 82,
@@ -351,6 +356,11 @@ export default function LiveScorer() {
                   </Pressable>
                 ))}
               </View>
+              {m.status === "live" && !s.manual && (
+                <Button secondary onPress={() => setVoiceOpen(true)}>
+                  Voice scoring
+                </Button>
+              )}
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <Button
                   secondary
@@ -451,6 +461,15 @@ export default function LiveScorer() {
             ? "Lineups · drag to sub"
             : "View match lineups"}
         </Button>
+      )}
+      {edit && m.status === "live" && !s.manual && voiceOpen && (
+        <VoiceGoal
+          data={d}
+          match={m}
+          minute={t.minute}
+          close={() => setVoiceOpen(false)}
+          onGoal={(team, player, minute) => addGoal(team, { player, minute })}
+        />
       )}
       {edit && m.status === "live" && (
         <Button onPress={() => setFullTime(true)}>

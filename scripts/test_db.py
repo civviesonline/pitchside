@@ -508,6 +508,17 @@ try:
     assert len(cup_snapshot()["tournament"]["competition"]["team_ids"]) == len(cup_teams)
     print("PASS: direct full-squad registration, atomic rollback, private scorer writes, retry and roster visibility after bracket publication")
 
+    reserve_assist = f"select public.reserve_pitchside_assist('{cup}')"
+    q("set role anon;" + reserve_assist, fail=True)
+    auth(reserve_assist, user=other, fail=True)
+    assert auth(reserve_assist, user=scorer) == "t"
+    auth("select * from public.pitchside_assist_usage", user=scorer, fail=True)
+    q(f"update public.pitchside_assist_usage set requests=179 where user_id='{scorer}'")
+    assert auth(reserve_assist, user=scorer) == "t"
+    assert auth(reserve_assist, user=scorer) == "f"
+    assert auth(reserve_assist) == "t"
+    print("PASS: AI usage requires scorer permission and blocks excess requests atomically")
+
     seed_id=json.loads((ROOT/'src/data/seed.json').read_text())['tournament']['id']
     # A separate sample tournament: no existing test/real tournament is changed.
     seed=(ROOT/'supabase/seed.sql').read_text()

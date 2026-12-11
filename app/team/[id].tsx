@@ -29,6 +29,8 @@ import { standings, playerStats, teamFor } from "../../src/domain/football";
 import { attempt } from "../../src/lib/actions";
 import { C } from "../../src/lib/theme";
 import { TeamCrestControls } from "../../src/components/media";
+import { RosterImport } from "../../src/components/roster-import";
+import { rosterNames } from "../../src/domain/matchday-assist";
 import { TournamentShare } from "../../src/components/tournament-share";
 
 const emptySlots = () => Array.from({ length: 15 }, () => "");
@@ -82,9 +84,9 @@ export default function Squad() {
       await dispatch("player.save", { ...a, sort_order: b.sort_order });
       await dispatch("player.save", { ...b, sort_order: a.sort_order });
     });
-  const entries = (paste ? names.split(/\r?\n/) : slots)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+  const entries = paste
+    ? rosterNames(names)
+    : slots.map((slot) => slot.trim()).filter(Boolean);
   const saveSquad = () =>
     attempt(async () => {
       if (savingRef.current) return;
@@ -380,12 +382,20 @@ export default function Squad() {
           {paste ? "Enter names individually" : "Paste a list of names"}
         </Button>
         {paste ? (
-          <Input
-            multiline
-            label="Player names"
-            value={names}
-            onChangeText={setNames}
-          />
+          <>
+            <Input
+              multiline
+              label="Player names"
+              value={names}
+              onChangeText={setNames}
+            />
+            <RosterImport
+              tournament={team.tournament_id}
+              names={names}
+              onChange={setNames}
+              existing={squad.map((player) => player.name)}
+            />
+          </>
         ) : (
           slots.map((value, slot) => (
             <Input

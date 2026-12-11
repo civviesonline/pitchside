@@ -124,8 +124,8 @@ export async function shareFile(file: File, title = "Pitchside result") {
 }
 export async function createPdf(
   text: string,
-  photos: string[] = [],
-  options?: { title: string; filename: string },
+  photos: (string | { url: string; caption: string })[] = [],
+  options?: { title: string; filename: string; photoCover?: boolean },
 ) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
@@ -150,7 +150,9 @@ export async function createPdf(
     pdf.text(line, 16, y);
     y += 6;
   }
-  for (const [index, url] of photos.entries()) {
+  for (const [index, photo] of photos.entries()) {
+    const url = typeof photo === "string" ? photo : photo.url;
+    const caption = typeof photo === "string" ? "" : photo.caption;
     const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!response.ok)
       throw Error(
@@ -158,10 +160,18 @@ export async function createPdf(
       );
     const bytes = new Uint8Array(await response.arrayBuffer());
     const { width, height } = pdf.getImageProperties(bytes);
-    const scale = Math.min(178 / width, 236 / height);
+    const scale = Math.min(178 / width, (caption ? 216 : 236) / height);
     pdf.addPage();
+    if (index === 0 && options?.photoCover)
+      pdf.movePage(pdf.getNumberOfPages(), 1);
     pdf.setFontSize(13);
-    pdf.text(`Match photos | ${index + 1} of ${photos.length}`, 16, 21);
+    pdf.text(
+      index === 0 && options?.photoCover
+        ? "Pitchside | Match photo book"
+        : `Match photos | ${index + 1} of ${photos.length}`,
+      16,
+      21,
+    );
     pdf.addImage(
       bytes,
       "JPEG",
@@ -170,6 +180,14 @@ export async function createPdf(
       width * scale,
       height * scale,
     );
+    if (caption) {
+      pdf.setFontSize(11);
+      pdf.text(
+        pdf.splitTextToSize(caption.replace(/–/g, "-"), 178),
+        16,
+        36 + height * scale,
+      );
+    }
   }
   const filename =
     options?.filename ??

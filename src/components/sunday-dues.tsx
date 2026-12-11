@@ -54,6 +54,11 @@ export function SundayDues({
   const [search, setSearch] = useState("");
   const [recording, setRecording] = useState<SundayLeaguePlayer>();
   const [viewing, setViewing] = useState<SundayLeaguePayment>();
+  const [reminder, setReminder] = useState<{
+    player: SundayLeaguePlayer;
+    month: string;
+    message: string;
+  }>();
   const selectedMonth = validDate(`${month}-01`) ? `${month}-01` : "";
   const payments = useSundayPayments(owner, selectedMonth);
   const history = payments.data ?? [];
@@ -183,14 +188,35 @@ export function SundayDues({
                     </Button>
                   </>
                 ) : (
-                  <Button
-                    secondary
-                    disabled={!online}
-                    label={`Record payment for ${player.name}`}
-                    onPress={() => setRecording(player)}
-                  >
-                    Record payment
-                  </Button>
+                  <>
+                    <Button
+                      secondary
+                      disabled={!online}
+                      label={`Record payment for ${player.name}`}
+                      onPress={() => setRecording(player)}
+                    >
+                      Record payment
+                    </Button>
+                    {phone && player.active && (
+                      <Button
+                        secondary
+                        label={`Draft dues reminder for ${player.name}`}
+                        onPress={() => {
+                          const amount = formatDuesAmount(
+                            monthlyDuesAmount,
+                            monthlyDuesCurrency,
+                          );
+                          setReminder({
+                            player,
+                            month: selectedMonth,
+                            message: `Hello ${player.name},\nA quick reminder that your ${formatDuesMonth(selectedMonth)} monthly dues of ${amount} are pending with Empire Community FA. If you've already paid, please reply so we can check our records. Thank you!`,
+                          });
+                        }}
+                      >
+                        Draft WhatsApp reminder
+                      </Button>
+                    )}
+                  </>
                 )}
               </Card>
             );
@@ -210,6 +236,50 @@ export function SundayDues({
             </Card>
           )}
         </>
+      )}
+      {reminder && (
+        <Sheet
+          title="Review dues reminder"
+          visible
+          onClose={() => setReminder(undefined)}
+        >
+          <Body muted>
+            To {reminder.player.name} · {formatDuesMonth(reminder.month)}
+          </Body>
+          <Input
+            label="Reminder message"
+            value={reminder.message}
+            multiline
+            onChangeText={(message) =>
+              setReminder((current) =>
+                current ? { ...current, message } : current,
+              )
+            }
+          />
+          <Button
+            disabled={
+              !online ||
+              !reminder.message.trim() ||
+              reminder.month !== selectedMonth ||
+              !payments.isSuccess ||
+              paidBy.has(reminder.player.id)
+            }
+            onPress={() => {
+              const recipient = receiptRecipient(
+                players.find((player) => player.id === reminder.player.id)
+                  ?.whatsapp_phone,
+              );
+              if (recipient)
+                window.open(
+                  whatsappUrl(reminder.message.trim(), recipient),
+                  "_blank",
+                  "noopener,noreferrer",
+                );
+            }}
+          >
+            Open WhatsApp reminder
+          </Button>
+        </Sheet>
       )}
       {recording && (
         <PaymentForm

@@ -95,6 +95,14 @@ Tournament admins can create or close one-use captain links from **Teams → Tea
 
 The live scoreboard shows a countdown and progress bar, including half-time and added time. **Goal alerts** lets the scorer turn vibration on or off and enable a short flashlight pulse on browsers that can control the rear camera torch. The scoreboard highlights a goal even when hardware feedback is unavailable.
 
+## Matchday assistant
+
+Open **Voice scoring** from a live match. Tap to start a short recording, speak close to the phone, then stop and review the team, player and minute. Pitchside requests the phone's microphone noise suppression and echo cancellation and filters low-frequency rumble where Web Audio is available. You can type the same command if the microphone or connection is unavailable. A confirmed goal uses the ordinary offline scorer queue.
+
+Draft a match recap from a confirmed result or a date-based roundup from Matchday. Review and share the draft with a report or fan hub link. From a squad form, extract player names from pasted text or a roster photo and review the names before saving. The match report also offers a photo-book cover and caption editor. In Monthly dues, open a private WhatsApp reminder draft from an unpaid player's row.
+
+Apply [the matchday assistant migration](supabase/migrations/202612110003_matchday_assist.sql) before deploying the server endpoint. Hosted AI uses [Vercel AI Gateway](https://vercel.com/docs/ai-gateway/authentication-and-byok) with project OIDC on Vercel or a server-only `AI_GATEWAY_API_KEY` for local testing. The endpoint checks scorer access and limits each account to 180 requests per UTC day. Online requests include only the selected clip, roster material or report facts. The dues drafts are generated locally.
+
 ## Offline and update guarantees
 
 The production build precaches only public HTML, scripts, styles, icons and fonts. **No Supabase API, RPC response, sign-in URL or authentication session is stored in the service-worker cache.** Cached HTML cannot approve a server mutation. Without a connection, actions remain pending until an authenticated idempotent RPC receipt confirms them.

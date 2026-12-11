@@ -14,6 +14,7 @@ import {
   styles,
 } from "../../src/components/ui";
 import { Scoreboard, Fixture, EventRow } from "../../src/components/match";
+import { MatchdayRoundup } from "../../src/components/matchday-roundup";
 import { TournamentShare } from "../../src/components/tournament-share";
 import { TournamentPicker } from "../../src/components/tournament-picker";
 import { fixturesShare } from "../../src/lib/tournament-share";
@@ -21,6 +22,9 @@ import { useData, useApp, canEdit } from "../../src/state/store";
 export default function Matches() {
   const d = useData();
   useApp((s) => s.role);
+  const base = useApp((state) => state.base);
+  const demo = useApp((state) => state.mode === "demo");
+  const confirmed = demo ? d : base;
   useApp((s) => s.demoScorer);
   const live = d.matches.filter((m) => m.status === "live"),
     later = d.matches
@@ -95,6 +99,11 @@ export default function Matches() {
           </Button>
         </Card>
       )}
+      {canEdit() &&
+        !d.tournament.is_sunday_match &&
+        confirmed.matches.some((match) => match.status === "finished") && (
+          <MatchdayRoundup key={confirmed.tournament.id} data={confirmed} />
+        )}
       {later.length > 0 && (
         <>
           <View style={[styles.row, { justifyContent: "space-between" }]}>

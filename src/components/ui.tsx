@@ -172,6 +172,7 @@ export function Input({
   placeholder,
   keyboardType,
   multiline = false,
+  editable = true,
   maxLength,
 }: {
   label: string;
@@ -181,6 +182,7 @@ export function Input({
   keyboardType?:
     "default" | "numeric" | "email-address" | "phone-pad" | "decimal-pad";
   multiline?: boolean;
+  editable?: boolean;
   maxLength?: number;
 }) {
   return (
@@ -194,6 +196,7 @@ export function Input({
         placeholderTextColor={C.muted}
         keyboardType={keyboardType}
         multiline={multiline}
+        editable={editable}
         maxLength={maxLength}
         autoCapitalize={keyboardType === "email-address" ? "none" : "sentences"}
         style={[

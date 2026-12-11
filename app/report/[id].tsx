@@ -23,6 +23,12 @@ import {
   Sheet,
 } from "../../src/components/ui";
 import { ResultCard } from "../../src/components/result-card";
+import { AssistantDraft } from "../../src/components/assistant-draft";
+import { PhotoBookEditor } from "../../src/components/photo-book-editor";
+import {
+  finalScoreLine,
+  matchRecapFacts,
+} from "../../src/domain/matchday-assist";
 import { MatchGallery } from "../../src/components/media";
 import { TournamentShare } from "../../src/components/tournament-share";
 import { matchShare } from "../../src/lib/tournament-share";
@@ -52,6 +58,10 @@ export default function Report() {
     d = useData(),
     m = d.matches.find((m) => m.id === id);
   const shared = useMatchTournament(id, Boolean(m));
+  const base = useApp((state) => state.base);
+  const demo = useApp((state) => state.mode === "demo");
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [bookOpen, setBookOpen] = useState(false);
   useApp((s) => s.role);
   useApp((s) => s.demoScorer);
   const { width } = useWindowDimensions(),
@@ -99,6 +109,13 @@ export default function Report() {
     potm = d.potm.find((v) => v.match_id === id),
     goals = events.filter((e) => e.type === "goal"),
     table = d.tournament.is_sunday_match ? [] : standings(d);
+  const recapData = demo ? d : base;
+  const confirmedMatch = recapData.matches.find(
+    (match) => match.id === m.id && match.status === "finished",
+  );
+  const recap = confirmedMatch
+    ? matchRecapFacts(recapData, confirmedMatch, gallery.data?.length ?? 0)
+    : "";
   const teams = [m.home_team_id, m.away_team_id];
   const roster = (team: string) => {
     const lines = reportLineup(d, m, team);
@@ -199,6 +216,22 @@ export default function Report() {
               : `${goals.filter((e) => e.player_id === potm.player_id && !e.is_own_goal).length} goals · ${goals.filter((e) => e.assist_player_id === potm.player_id).length} assists`}
           </Body>
         </Card>
+      )}
+      {canEdit() && (
+        <Button secondary disabled={!recap} onPress={() => setRecapOpen(true)}>
+          Draft match recap
+        </Button>
+      )}
+      {recapOpen && recap && (
+        <Sheet title="Match recap" visible onClose={() => setRecapOpen(false)}>
+          <AssistantDraft
+            kind="recap"
+            key={recap}
+            facts={recap}
+            path={`/report/${m.id}`}
+            tournament={m.tournament_id}
+          />
+        </Sheet>
       )}
       <MatchGallery tournament={m.tournament_id} match={m.id} />
       {[m.home_team_id, m.away_team_id].map((team) => (
@@ -383,6 +416,19 @@ export default function Report() {
         <Button secondary disabled={busy} onPress={() => exportReport(true)}>
           Export photo book PDF · include match photos
         </Button>
+      )}
+      {canEdit() && recap && Boolean(gallery.data?.length) && (
+        <Button secondary onPress={() => setBookOpen(true)}>
+          Customize photo book
+        </Button>
+      )}
+      {bookOpen && confirmedMatch && recap && gallery.data && (
+        <PhotoBookEditor
+          photos={gallery.data}
+          summary={recap}
+          scoreLine={finalScoreLine(recapData, confirmedMatch)}
+          onClose={() => setBookOpen(false)}
+        />
       )}
       {message !== "" && <Body>{message}</Body>}
       <Sheet

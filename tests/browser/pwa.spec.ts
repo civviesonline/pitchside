@@ -949,3 +949,92 @@ test("a waiting app update is explicit and keeps the durable queue across reload
     await writeFile(path, original);
   }
 });
+
+test("voice scoring sends nothing from a cancelled noisy recording and saves a reviewed goal once", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const constraints: MediaStreamConstraints[] = [];
+    const captured: MediaStreamTrack[] = [];
+    Object.defineProperty(window, "__pitchsideVoiceFixture", {
+      value: { constraints, captured },
+    });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+      configurable: true,
+      value: async (opts: MediaStreamConstraints) => {
+        constraints.push(opts);
+        const context = new AudioContext();
+        const oscillator = context.createOscillator();
+        const noise = context.createMediaStreamDestination();
+        oscillator.connect(noise);
+        oscillator.start();
+        const [track] = noise.stream.getAudioTracks();
+        captured.push(track);
+        const stop = track.stop.bind(track);
+        track.stop = () => {
+          stop();
+          oscillator.stop();
+          void context.close();
+        };
+        return noise.stream;
+      },
+    });
+  });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/pitchside-assist"))
+      requests.push(request.url());
+  });
+  await ready(page);
+  await scorer(page);
+  await page
+    .getByRole("button", { name: "Voice scoring", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Record voice command" }).click();
+  await expect(
+    page.getByRole("button", { name: "Stop recording" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close Voice scoring" }).click();
+  const state = await page.evaluate(() => {
+    const fixture = (
+      window as unknown as {
+        __pitchsideVoiceFixture: {
+          constraints: MediaStreamConstraints[];
+          captured: MediaStreamTrack[];
+        };
+      }
+    ).__pitchsideVoiceFixture;
+    return {
+      request: fixture.constraints[0],
+      tracks: fixture.captured.map((track) => track.readyState),
+    };
+  });
+  expect(state.request.audio).toMatchObject({
+    noiseSuppression: true,
+    echoCancellation: true,
+    autoGainControl: true,
+  });
+  expect(state.tracks).toEqual(["ended"]);
+  expect(requests).toEqual([]);
+  expect((await saved(page))?.ops?.length ?? 0).toBe(0);
+
+  await page
+    .getByRole("button", { name: "Voice scoring", exact: true })
+    .click();
+  await page
+    .getByLabel("Voice command or transcript")
+    .fill("Goal for home, 18th minute");
+  await page.getByRole("button", { name: "Read command" }).click();
+  await expect(page.getByLabel("Goal minute")).toHaveValue("18");
+  await expect(
+    page.getByRole("button", { name: "Confirm voice goal" }),
+  ).toBeVisible();
+  expect((await saved(page))?.ops?.length ?? 0).toBe(0);
+  await page.getByRole("button", { name: "Confirm voice goal" }).click();
+  const ops = (await saved(page)).ops;
+  expect(ops).toHaveLength(1);
+  expect(ops[0]).toMatchObject({
+    kind: "event.add",
+    payload: { type: "goal", minute: 18 },
+  });
+});

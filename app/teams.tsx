@@ -16,6 +16,8 @@ import {
   styles,
 } from "../src/components/ui";
 import { useData, useApp, canEdit, dispatch, newId } from "../src/state/store";
+import { RosterImport } from "../src/components/roster-import";
+import { rosterNames } from "../src/domain/matchday-assist";
 import { standings } from "../src/domain/football";
 import { attempt } from "../src/lib/actions";
 import { C } from "../src/lib/theme";
@@ -40,10 +42,7 @@ export default function Teams() {
       .filter((team) => !standingsByTeam.has(team.id))
       .sort((first, second) => first.name.localeCompare(second.name)),
   ];
-  const entries = names
-    .split(/\r?\n/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
+  const entries = rosterNames(names);
 
   function saveTeam() {
     if (submitting.current) return;
@@ -180,6 +179,11 @@ export default function Teams() {
           onChangeText={setNames}
           multiline
           placeholder="One name per line"
+        />
+        <RosterImport
+          tournament={d.tournament.id}
+          names={names}
+          onChange={setNames}
         />
         <Body muted>
           Paste up to 50 names. You can add players and upload a logo from the
