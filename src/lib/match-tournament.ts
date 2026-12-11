@@ -10,7 +10,10 @@ export function useMatchTournament(id: string, found: boolean) {
   const ready = useApp((state) => state.ready);
   const online = useApp((state) => state.online);
   const active = useApp((state) => state.base.tournament.id);
-  const onMatchPage = path === `/match/${id}` || path === `/report/${id}`;
+  const onMatchPage =
+    path === `/match/${id}` ||
+    path === `/report/${id}` ||
+    path === `/lineup/${id}`;
   const [error, setError] = useState<{ id: string; message: string }>();
   const fetching = useIsFetching({ queryKey: ["snapshot", active] });
   const lookup = useQuery({

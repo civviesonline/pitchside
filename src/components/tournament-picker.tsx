@@ -6,7 +6,13 @@ import { selectTournament, useApp } from "../state/store";
 import type { Tournament } from "../domain/types";
 import { Body, Button, Card, Label, Sheet } from "./ui";
 
-export function TournamentPicker() {
+export function TournamentPicker({
+  exhibition = false,
+  onFollow,
+}: {
+  exhibition?: boolean;
+  onFollow?: () => void;
+} = {}) {
   const active = useApp((state) => state.base.tournament);
   const ready = useApp((state) => state.ready);
   const online = useApp((state) => state.online);
@@ -27,9 +33,17 @@ export function TournamentPicker() {
     },
   });
   if (!supabase) return null;
+  const following =
+    active.id !== "" && Boolean(active.is_sunday_match) === exhibition;
   const tournaments = (query.data ?? []).filter(
-    (tournament) => tournament.id !== active.id,
+    (tournament) =>
+      tournament.id !== active.id &&
+      Boolean(tournament.is_sunday_match) === exhibition,
   );
+  const label = exhibition
+    ? "Follow an exhibition match"
+    : "Follow a tournament";
+  const kind = exhibition ? "exhibition matches" : "tournaments";
 
   async function follow(tournament: Tournament) {
     if (switching.current) return;
@@ -39,6 +53,7 @@ export function TournamentPicker() {
     try {
       await selectTournament(tournament);
       setOpen(false);
+      onFollow?.();
     } catch (error) {
       setMessage(
         error instanceof Error
@@ -61,14 +76,10 @@ export function TournamentPicker() {
           setOpen(true);
         }}
       >
-        Follow a tournament
+        {label}
       </Button>
-      <Sheet
-        title="Follow a tournament"
-        visible={open}
-        onClose={() => setOpen(false)}
-      >
-        {active.id !== "" && (
+      <Sheet title={label} visible={open} onClose={() => setOpen(false)}>
+        {following && (
           <Card accent>
             <Label>Following</Label>
             <Body>{active.name}</Body>
@@ -78,10 +89,10 @@ export function TournamentPicker() {
         {!online ? (
           <Body muted>Reconnect to switch tournaments.</Body>
         ) : query.isPending ? (
-          <Body muted>Loading tournaments…</Body>
+          <Body muted>Loading {kind}…</Body>
         ) : query.isError ? (
           <>
-            <Body muted>Could not load tournaments.</Body>
+            <Body muted>Could not load {kind}.</Body>
             <Button secondary onPress={() => void query.refetch()}>
               Try again
             </Button>
@@ -89,9 +100,7 @@ export function TournamentPicker() {
         ) : (
           tournaments.length === 0 && (
             <Body muted>
-              {active.id
-                ? "No other tournaments yet."
-                : "No public tournaments yet."}
+              {following ? `No other ${kind} yet.` : `No public ${kind} yet.`}
             </Body>
           )
         )}

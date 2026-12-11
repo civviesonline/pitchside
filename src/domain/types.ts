@@ -40,6 +40,10 @@ export type Match = {
   score_override_home: number | null;
   score_override_away: number | null;
   report_note: string;
+  home_unnamed_goalkeeper?: boolean;
+  away_unnamed_goalkeeper?: boolean;
+  home_playing_style?: string | null;
+  away_playing_style?: string | null;
 };
 export type MatchEvent = {
   id: string;
@@ -55,6 +59,7 @@ export type MatchEvent = {
   is_own_goal: boolean;
   created_at: string;
   deleted_at: string | null;
+  recorded_at_full_time?: boolean;
   lineup_before?: Lineup[];
 };
 export type Lineup = {
@@ -63,6 +68,8 @@ export type Lineup = {
   player_id: string;
   role: "starter" | "sub";
   slot: string | null;
+  pitch_x?: number | null;
+  pitch_y?: number | null;
   shirt_number: number | null;
   formation: string;
   played: boolean;
@@ -85,6 +92,16 @@ export type Audit = {
   after: unknown;
   created_at: string;
 };
+export type TournamentDetails = {
+  organizer?: string;
+  venue?: string;
+  start_date?: string;
+  end_date?: string;
+  description?: string;
+  rules?: string;
+  team_target?: number;
+  players_per_side?: number;
+};
 export type Tournament = {
   id: string;
   is_sunday_match?: boolean;
@@ -93,6 +110,7 @@ export type Tournament = {
   default_format: "two_halves" | "single";
   default_duration_minutes: number;
   halftime_minutes: number;
+  details?: TournamentDetails;
 };
 export type Snapshot = {
   tournament: Tournament;
@@ -121,6 +139,7 @@ export type Kind =
   | "squad.add"
   | "match.save"
   | "match.patch"
+  | "match.finish"
   | "event.add"
   | "event.patch"
   | "event.delete"

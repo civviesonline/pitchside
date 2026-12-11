@@ -22,7 +22,6 @@ import {
   useApp,
   queue,
   actor,
-  newId,
   clearBlockedOperation,
   dispatch,
   canEdit,
@@ -34,8 +33,6 @@ export default function Settings() {
   const s = useApp(),
     [email, setEmail] = useState(""),
     [message, setMessage] = useState(""),
-    [name, setName] = useState(""),
-    [season, setSeason] = useState("2026/27"),
     [scorer, setScorer] = useState(""),
     [busy, setBusy] = useState(false),
     [code, setCode] = useState("");
@@ -215,55 +212,17 @@ export default function Settings() {
           {s.userId && (
             <Card>
               <Label>Host a tournament</Label>
-              <Input
-                label="Tournament name"
-                value={name}
-                onChangeText={setName}
-              />
-              <Input label="Season" value={season} onChangeText={setSeason} />
-              <Button
-                disabled={!s.online || busy}
-                onPress={() =>
-                  attempt(async () => {
-                    if (pending.length)
-                      throw Error("Sync pending actions first");
-                    setBusy(true);
-                    try {
-                      const id = newId(),
-                        { error } = await supabase!.rpc("create_tournament", {
-                          p_id: id,
-                          p_name: name.trim(),
-                          p_season: season,
-                        });
-                      if (error) throw error;
-                      const { data, error: readError } = await supabase!
-                        .from("tournaments")
-                        .select("*")
-                        .eq("id", id)
-                        .single();
-                      if (readError) throw readError;
-                      await queue.replaceBase({
-                        tournament: data,
-                        teams: [],
-                        players: [],
-                        matches: [],
-                        events: [],
-                        lineups: [],
-                        potm: [],
-                        weeklyTeams: [],
-                        audit: [],
-                      });
-                      useApp.setState({ role: "admin", error: "" });
-                      await queryClient.invalidateQueries();
-                      router.replace("/teams");
-                    } finally {
-                      setBusy(false);
-                    }
-                  })
-                }
-              >
+              <Button onPress={() => router.push("/tournament?create=1")}>
                 Create tournament
               </Button>
+              {s.role === "admin" && !s.base.tournament.is_sunday_match && (
+                <Button
+                  secondary
+                  onPress={() => router.push("/tournament?edit=1")}
+                >
+                  Edit tournament profile
+                </Button>
+              )}
             </Card>
           )}
           {s.role === "admin" && (

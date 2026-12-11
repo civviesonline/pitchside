@@ -16,7 +16,7 @@ export function drawSundayTeams(names: string[], random = Math.random) {
     shuffled.filter((_, i) => i % 2 === 1),
   ] as const;
 }
-import type { Match } from "./types";
+import type { Match, Position } from "./types";
 
 export type SundaySetup = Pick<
   Match,
@@ -27,4 +27,23 @@ export type SundaySetup = Pick<
   away_name: string;
   home_players: string[];
   away_players: string[];
+  home_registered: string[];
+  away_registered: string[];
+  home_sunday_players?: string[];
+  away_sunday_players?: string[];
+  side_size: number;
 };
+
+export function exhibitionStarters<T extends { position: Position | null }>(
+  players: T[],
+  sideSize: number,
+) {
+  const keeper = players.find((player) => player.position === "GK");
+  const outfield = players.filter((player) => player.position !== "GK");
+  return { keeper, outfield: outfield.slice(0, sideSize - 1) };
+}
+
+export function defaultOutfield(count: number): Position[] {
+  const rows: Position[] = ["DF", "MF", "FW", "DF", "MF"];
+  return Array.from({ length: count }, (_, index) => rows[index % rows.length]);
+}

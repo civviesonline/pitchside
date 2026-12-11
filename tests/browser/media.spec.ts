@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import seed from "../../src/data/seed.json";
+import type { TournamentDetails } from "../../src/domain/types";
 
 const backend = "https://pitchside-browser-fixture.supabase.co";
 const owner = {
@@ -54,7 +55,8 @@ test("host recovers from an expired link, signs in and creates a first tournamen
 }) => {
   const session = testSession();
   const name = "Sunday Founders Cup";
-  let tournament: typeof seed.tournament | undefined;
+  let tournament:
+    (typeof seed.tournament & { details?: TournamentDetails }) | undefined;
   await context.routeWebSocket(
     `${backend.replace("https", "wss")}/**`,
     (socket) => socket.close(),
@@ -89,19 +91,45 @@ test("host recovers from an expired link, signs in and creates a first tournamen
       return json(session);
     }
     if (url.pathname === "/auth/v1/user") return json(owner);
-    if (url.pathname === "/rest/v1/rpc/create_tournament") {
+    if (url.pathname === "/rest/v1/rpc/save_tournament_profile") {
       expect(request.headers().authorization).toBe(
         `Bearer ${session.access_token}`,
       );
       const params = request.postDataJSON();
-      expect(params).toMatchObject({ p_name: name, p_id: expect.any(String) });
+      expect(params).toMatchObject({
+        p_id: expect.any(String),
+        p_create: expect.any(Boolean),
+        p_profile: {
+          name,
+          venue: params.p_create ? "Community Arena" : "Riverside Ground",
+          team_target: 8,
+          players_per_side: 6,
+        },
+      });
       tournament = {
         ...seed.tournament,
         name,
         id: params.p_id,
-        season: params.p_season,
+        season: params.p_profile.season,
+        details: {
+          venue: params.p_profile.venue,
+          team_target: 8,
+          players_per_side: 6,
+          rules: params.p_profile.rules,
+        },
       };
-      return json(tournament.id);
+      return json({
+        tournament,
+        teams: [],
+        players: [],
+        matches: [],
+        events: [],
+        lineups: [],
+        potm: [],
+        weeklyTeams: [],
+        audit: [],
+        server_time: new Date().toISOString(),
+      });
     }
     if (url.pathname === "/rest/v1/tournament_members")
       return json(tournament ? { role: "admin" } : null);
@@ -140,11 +168,29 @@ test("host recovers from an expired link, signs in and creates a first tournamen
   await expect(page.getByText("You’re signed in.")).toBeVisible();
   await expect(page).toHaveURL("/auth/callback");
   await page.getByRole("button", { name: "Continue to settings" }).click();
+  await page.getByRole("button", { name: "Create tournament" }).click();
   await page
     .getByRole("textbox", { name: "Tournament name", exact: true })
     .fill(name);
+  await page
+    .getByRole("textbox", { name: "Venue", exact: true })
+    .fill("Community Arena");
+  await page
+    .getByRole("textbox", { name: "Planned teams", exact: true })
+    .fill("8");
+  await page
+    .getByRole("textbox", { name: "Competition rules", exact: true })
+    .fill("Rolling substitutions");
   await page.getByRole("button", { name: "Create tournament" }).click();
-  await expect(page).toHaveURL("/teams");
+  await expect(page).toHaveURL("/tournament");
+  await expect(page.getByText(/Community Arena/)).toBeVisible();
+  await expect(page.getByText("Rolling substitutions")).toBeVisible();
+  await page.getByRole("button", { name: "Edit tournament profile" }).click();
+  await page
+    .getByRole("textbox", { name: "Venue", exact: true })
+    .fill("Riverside Ground");
+  await page.getByRole("button", { name: "Save tournament profile" }).click();
+  await expect(page.getByText(/Riverside Ground/)).toBeVisible();
   await page.goto("/settings");
   await expect(page.getByText("Signed in · admin")).toBeVisible();
   await expect(
@@ -601,6 +647,9 @@ test("uploads live match photos and carries them into the viewer gallery and pho
   };
   const team = seed.teams[0];
   const player = seed.players.find((entry) => entry.team_id === team.id)!;
+  const lineup = seed.lineups.find(
+    (entry) => entry.player_id === player.id && entry.role === "starter",
+  )!;
   const match = snapshot.matches.find((entry) => entry.status === "live")!;
 
   async function routeBackend(session: typeof context) {
@@ -625,12 +674,16 @@ test("uploads live match photos and carries them into the viewer gallery and pho
       if (path === "/rest/v1/rpc/read_tournament") return json(snapshot);
       if (path === "/rest/v1/rpc/apply_operation") {
         const operation = request.postDataJSON();
-        expect(operation.p_kind).toBe("match.patch");
+        expect(operation.p_kind).toBe("match.finish");
         expect(operation.p_payload).toMatchObject({
           id: match.id,
-          status: "finished",
+          manual_only: false,
         });
-        Object.assign(match, operation.p_payload);
+        Object.assign(match, {
+          status: "finished",
+          period: 3,
+          timer_state: "ended",
+        });
         return json({ id: operation.p_id });
       }
       if (path === "/rest/v1/rpc/read_pitchside_media") {
@@ -641,6 +694,17 @@ test("uploads live match photos and carries them into the viewer gallery and pho
             entry.path.startsWith(folder),
           ),
         );
+      }
+      if (path === "/rest/v1/rpc/read_team_portraits") {
+        const args = request.postDataJSON();
+        expect(args).toMatchObject({
+          p_tournament: seed.tournament.id,
+          p_team: team.id,
+        });
+        const portrait = uploaded.get(
+          `${seed.tournament.id}/player/${player.id}/photo.jpg`,
+        );
+        return json(portrait ? [{ ...portrait, player_id: player.id }] : []);
       }
       if (path === "/auth/v1/user") return json(owner);
       if (path.startsWith("/storage/v1/object/public/pitchside-media/"))
@@ -689,12 +753,20 @@ test("uploads live match photos and carries them into the viewer gallery and pho
 
   await page.goto(`/player/${player.id}`);
   await expect(
-    page.getByRole("button", { name: "Upload photo", exact: true }),
+    page.getByRole("button", { name: "Add portrait", exact: true }),
   ).toBeEnabled();
   await page.locator('input[type="file"]').setInputFiles(image(2));
-  await expect(page.getByText("Photo saved.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Portrait saved.", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByLabel(`${player.name} portrait`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Replace portrait", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Remove portrait", exact: true }),
   ).toBeVisible();
 
   await page.goto(`/match/${match.id}`);
@@ -722,10 +794,10 @@ test("uploads live match photos and carries them into the viewer gallery and pho
     .getByRole("button", { name: "Close Live match photos", exact: true })
     .click();
 
-  page.once("dialog", (dialog) => dialog.accept());
   await page
     .getByRole("button", { name: "Referee whistle · end match" })
     .click();
+  await page.getByRole("button", { name: "Confirm full time" }).click();
   await expect(
     page.getByText("Full-time summary", { exact: true }),
   ).toBeVisible();
@@ -757,6 +829,22 @@ test("uploads live match photos and carries them into the viewer gallery and pho
   try {
     await routeBackend(viewer);
     const publicPage = await viewer.newPage();
+    await publicPage.goto(`/lineup/${lineup.match_id}?team=${team.id}`);
+    const lineupPortrait = publicPage.locator(
+      `[aria-label="On pitch: ${player.name}"] img`,
+    );
+    await expect(lineupPortrait).toBeVisible();
+    await expect(lineupPortrait).toHaveAttribute(
+      "src",
+      new RegExp(`/player/${player.id}/photo\\.jpg\\?v=`),
+    );
+    await expect
+      .poll(() =>
+        lineupPortrait.evaluate(
+          (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
     await publicPage.goto(`/report/${match.id}`, {
       waitUntil: "domcontentloaded",
     });
@@ -798,4 +886,547 @@ test("uploads live match photos and carries them into the viewer gallery and pho
   await expect(
     page.getByLabel("Match photo 1 of 6", { exact: true }),
   ).toBeVisible();
+});
+
+test("a fan opens the shared tournament, receives live goals and keeps their active tournament", async ({
+  page,
+  context,
+  browser,
+  baseURL,
+}) => {
+  const active = {
+    ...seed.tournament,
+    id: "9157462e-4700-46b2-88dc-550226e9b82e",
+    name: "Northside Shield",
+  };
+  const match = seed.matches.find((item) => item.status === "live")!;
+  const scorer = seed.players.find(
+    (item) => item.team_id === match.home_team_id,
+  )!;
+  const goal = {
+    ...seed.events.find((event) => event.type === "goal")!,
+    id: "f7bd9aed-c94a-440a-9c60-d413aeec12bc",
+    match_id: match.id,
+    team_id: match.home_team_id,
+    player_id: scorer.id,
+    assist_player_id: null,
+    is_penalty: false,
+    is_own_goal: false,
+    deleted_at: null,
+    minute: 42,
+  };
+  const path = `/follow/${seed.tournament.id}`;
+  let goalPosted = false;
+  let publishGoal: (() => void) | undefined;
+
+  async function mockBackend(session: typeof context, otherActive: boolean) {
+    const origin = backend.replace("https", "wss");
+    await session.routeWebSocket(`${origin}/**`, (socket) => {
+      socket.onMessage((raw) => {
+        if (typeof raw !== "string") return;
+        const [join, ref, topic, event, payload] = JSON.parse(raw);
+        if (event === "phx_join") {
+          const bindings = (
+            payload.config.postgres_changes as {
+              table: string;
+              filter?: string;
+            }[]
+          ).map((binding, index) => ({ ...binding, id: index + 1 }));
+          socket.send(
+            JSON.stringify([
+              join,
+              ref,
+              topic,
+              "phx_reply",
+              { status: "ok", response: { postgres_changes: bindings } },
+            ]),
+          );
+          const binding = bindings.find(
+            (entry) =>
+              entry.table === "match_events" &&
+              entry.filter === `match_id=in.(${match.id})`,
+          );
+          if (
+            otherActive &&
+            binding &&
+            topic.startsWith("realtime:pitchside-fan-")
+          ) {
+            publishGoal = () =>
+              socket.send(
+                JSON.stringify([
+                  join,
+                  null,
+                  topic,
+                  "postgres_changes",
+                  {
+                    ids: [binding.id],
+                    data: {
+                      schema: "public",
+                      table: "match_events",
+                      type: "INSERT",
+                      record: goal,
+                      old_record: {},
+                      columns: [],
+                      commit_timestamp: new Date().toISOString(),
+                    },
+                  },
+                ]),
+              );
+          }
+        } else if (event === "heartbeat" || event === "phx_leave") {
+          socket.send(
+            JSON.stringify([
+              join,
+              ref,
+              topic,
+              "phx_reply",
+              { status: "ok", response: {} },
+            ]),
+          );
+        }
+      });
+    });
+    await session.route(`${backend}/**`, async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const headers = {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "*",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+      };
+      const json = (data: unknown) => route.fulfill({ headers, json: data });
+      if (request.method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      if (url.pathname === "/rest/v1/tournaments")
+        return json([otherActive ? active : seed.tournament]);
+      if (url.pathname === "/auth/v1/user") return json(owner);
+      if (url.pathname === "/rest/v1/tournament_members")
+        return json({ role: "admin" });
+      if (url.pathname === "/rest/v1/rpc/read_tournament") {
+        const { p_id } = request.postDataJSON();
+        if (p_id === active.id)
+          return json({
+            ...seed,
+            tournament: active,
+            matches: [],
+            events: [],
+            server_time: new Date().toISOString(),
+          });
+        if (p_id !== seed.tournament.id) return json(null);
+        if (otherActive)
+          expect(request.headers().authorization).toBe(
+            `Bearer ${request.headers().apikey}`,
+          );
+        return json({
+          ...seed,
+          events: goalPosted ? [...seed.events, goal] : seed.events,
+          server_time: new Date().toISOString(),
+        });
+      }
+      return json([]);
+    });
+  }
+
+  await mockBackend(context, false);
+  await signInTestAdmin(page);
+  await page.addInitScript(() => {
+    const captured: string[] = [];
+    Object.defineProperty(window, "__fanShareUrls", { value: captured });
+    window.open = (url) => {
+      captured.push(String(url));
+      return null;
+    };
+  });
+  await page.goto("/tournament");
+  await page.getByRole("button", { name: "Share fan hub" }).click();
+  const url = new URL(path, baseURL).href;
+  await expect(page.getByLabel("Fan hub link")).toHaveValue(url);
+  await page.getByRole("button", { name: "Open WhatsApp" }).click();
+  const whatsapp = await page.evaluate(() =>
+    (window as Window & { __fanShareUrls?: string[] }).__fanShareUrls?.at(-1),
+  );
+  const shared = new URL(whatsapp!);
+  expect(shared.hostname).toBe("wa.me");
+  expect(shared.searchParams.get("text")).toContain(url);
+  expect(shared.searchParams.get("text")).toContain(seed.tournament.name);
+
+  const fanContext = await browser.newContext({
+    baseURL,
+    viewport: { width: 393, height: 852 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    await mockBackend(fanContext, true);
+    const fan = await fanContext.newPage();
+    await fan.goto(url);
+    await expect(
+      fan.getByRole("heading", { name: seed.tournament.name }),
+    ).toBeVisible();
+    await expect(
+      fan.getByRole("button", { name: "Skip intro", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      fan.getByRole("button", { name: /Goal for|start clock|Sign in to host/ }),
+    ).toHaveCount(0);
+    await expect(
+      fan.getByText("Upcoming fixtures", { exact: true }),
+    ).toBeVisible();
+    await expect(fan.getByText("Results", { exact: true })).toBeVisible();
+    await fan.getByRole("button", { name: /Match events for/ }).click();
+    await expect.poll(() => Boolean(publishGoal)).toBe(true);
+    const newGoal = fan.getByText("42′", { exact: true });
+    await expect(newGoal).toHaveCount(0);
+    goalPosted = true;
+    publishGoal?.();
+    await expect(newGoal).toBeVisible({ timeout: 5000 });
+    await expect(fan.getByLabel("3", { exact: true })).toBeVisible();
+    await expect(
+      fan.getByText(`Goal · ${scorer.name}`, { exact: true }).first(),
+    ).toBeVisible();
+
+    await fan.getByRole("button", { name: "Standings", exact: true }).click();
+    await expect(
+      fan.getByLabel(/goals for .*goals against .*goal difference/).first(),
+    ).toBeVisible();
+    await fan.getByRole("button", { name: "Top scorers", exact: true }).click();
+    await expect(
+      fan.getByRole("button", { name: "Assists", exact: true }),
+    ).toBeVisible();
+    await fan.getByRole("button", { name: "Assists", exact: true }).click();
+    await expect(fan.getByText("Top assists", { exact: true })).toBeVisible();
+
+    await fanContext.setOffline(true);
+    await expect(fan.getByText(/Showing the last update/)).toBeVisible();
+    await fanContext.setOffline(false);
+    await expect(fan.getByText(/Showing the last update/)).toHaveCount(0);
+
+    await fan.goto("/tournament");
+    await expect(fan.getByText(active.name, { exact: true })).toBeVisible();
+    await expect(
+      fan.getByRole("button", { name: "Edit tournament profile" }),
+    ).toHaveCount(0);
+    await fan.goto("/follow/0b5bc197-e2ff-480e-8582-3d22feeca80b");
+    await expect(
+      fan.getByText("Tournament unavailable", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await fanContext.close();
+  }
+});
+
+test("registers Sunday players, confirms dues and prepares a private WhatsApp receipt", async ({
+  page,
+  context,
+}) => {
+  const phone = "+2348010000000";
+  const updatedPhone = "+2348010000001";
+  let player:
+    | {
+        id: string;
+        name: string;
+        whatsapp_phone: string;
+        position: string;
+        shirt_number: number;
+        active: boolean;
+      }
+    | undefined;
+  let receipt:
+    | {
+        id: string;
+        player_id: string;
+        player_name: string;
+        dues_month: string;
+        amount: number;
+        currency: string;
+        paid_on: string;
+        voided_at: string | null;
+      }
+    | undefined;
+  let exhibition: unknown;
+  let exhibitionId = "";
+  const scheduled = seed.matches.find((match) => match.status === "scheduled")!;
+  await signInTestAdmin(page);
+  await page.addInitScript(() => {
+    const links: string[] = [];
+    Object.defineProperty(window, "__receiptLinks", { value: links });
+    window.open = (url) => {
+      links.push(String(url));
+      return null;
+    };
+  });
+  await context.routeWebSocket(
+    `${backend.replace("https", "wss")}/**`,
+    (socket) => socket.close(),
+  );
+  await context.route(`${backend}/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const headers = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "GET,POST,OPTIONS",
+    };
+    const json = (data: unknown) => route.fulfill({ headers, json: data });
+    if (request.method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers });
+    if (url.pathname === "/auth/v1/user") return json(owner);
+    if (url.pathname === "/rest/v1/tournament_members")
+      return json({ role: "admin" });
+    if (url.pathname === "/rest/v1/tournaments") return json([seed.tournament]);
+    if (url.pathname === "/rest/v1/rpc/read_tournament")
+      return json(
+        request.postDataJSON().p_id === exhibitionId
+          ? exhibition
+          : { ...seed, server_time: new Date().toISOString() },
+      );
+    if (url.pathname === "/rest/v1/sunday_league_players") {
+      expect(url.searchParams.get("owner_id")).toBe(`eq.${owner.id}`);
+      return json(player ? [player] : []);
+    }
+    if (url.pathname === "/rest/v1/rpc/save_sunday_league_player") {
+      const value = request.postDataJSON();
+      expect(value).toMatchObject(
+        player
+          ? {
+              p_id: player.id,
+              p_name: "Sunday Captain",
+              p_whatsapp: updatedPhone,
+              p_number: 4,
+              p_position: "DF",
+              p_active: true,
+            }
+          : {
+              p_name: "Sunday Keeper",
+              p_whatsapp: phone,
+              p_number: 1,
+              p_position: "GK",
+              p_active: true,
+            },
+      );
+      player = {
+        id: value.p_id,
+        name: value.p_name,
+        whatsapp_phone: value.p_whatsapp,
+        shirt_number: value.p_number,
+        position: value.p_position,
+        active: value.p_active,
+      };
+      return json(player);
+    }
+    if (url.pathname === "/rest/v1/sunday_league_dues") {
+      expect(url.searchParams.get("owner_id")).toBe(`eq.${owner.id}`);
+      return json(
+        receipt &&
+          url.searchParams.get("dues_month") === `eq.${receipt.dues_month}`
+          ? [receipt]
+          : [],
+      );
+    }
+    if (url.pathname === "/rest/v1/rpc/record_sunday_league_dues") {
+      const value = request.postDataJSON();
+      expect(value).toMatchObject({
+        p_player: player!.id,
+        p_month: "2026-12-01",
+        p_amount: 1500,
+        p_currency: "NGN",
+        p_paid_on: "2026-12-07",
+      });
+      receipt = {
+        id: value.p_id,
+        player_id: value.p_player,
+        player_name: player!.name,
+        dues_month: value.p_month,
+        amount: value.p_amount,
+        currency: value.p_currency,
+        paid_on: value.p_paid_on,
+        voided_at: null,
+      };
+      return json(receipt);
+    }
+    if (url.pathname === "/rest/v1/rpc/void_sunday_league_dues") {
+      expect(request.postDataJSON()).toEqual({ p_id: receipt!.id });
+      receipt = { ...receipt!, voided_at: new Date().toISOString() };
+      return json(null);
+    }
+    if (url.pathname === "/rest/v1/rpc/create_sunday_match") {
+      const value = request.postDataJSON();
+      expect(value.p_setup).toMatchObject({
+        home_sunday_players: [player!.id],
+        home_players: [],
+        away_players: [],
+      });
+      expect(JSON.stringify(value)).not.toContain(updatedPhone);
+      const { id: playerId, name, position, shirt_number } = player!;
+      exhibitionId = value.p_id;
+      exhibition = {
+        ...seed,
+        tournament: {
+          ...seed.tournament,
+          id: exhibitionId,
+          name: value.p_setup.name,
+          is_sunday_match: true,
+        },
+        matches: [
+          { ...scheduled, id: value.p_match, tournament_id: exhibitionId },
+        ],
+        events: [],
+        players: [
+          {
+            id: playerId,
+            name,
+            position,
+            shirt_number,
+            team_id: scheduled.home_team_id,
+            sort_order: 0,
+            is_captain: false,
+          },
+        ],
+        audit: [],
+        server_time: new Date().toISOString(),
+      };
+      return json(exhibition);
+    }
+    return json([]);
+  });
+
+  await page.goto("/sunday");
+  await page
+    .getByRole("button", { name: "Sunday League players and dues" })
+    .click();
+  await page.getByRole("button", { name: "Add player" }).click();
+  await page.getByLabel("Player name", { exact: true }).fill("Sunday Keeper");
+  await page
+    .getByLabel("WhatsApp number", { exact: true })
+    .fill("0801 000 0000");
+  await page.getByLabel("Shirt number", { exact: true }).fill("1");
+  await page.getByRole("button", { name: "GK", exact: true }).click();
+  await page.getByRole("button", { name: "Save player", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Edit Sunday Keeper" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Monthly dues", exact: true }).click();
+  await page
+    .getByLabel("Dues month (YYYY-MM)", { exact: true })
+    .fill("2026-12");
+  await page
+    .getByRole("button", { name: "Record payment for Sunday Keeper" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Open receipt in WhatsApp" }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Amount received", { exact: true })).toHaveValue(
+    "1500",
+  );
+  await page
+    .getByLabel("Date received (YYYY-MM-DD)", { exact: true })
+    .fill("2026-12-07");
+  await page
+    .getByRole("button", { name: "Confirm payment", exact: true })
+    .click();
+  const preview = page.getByRole("dialog").filter({ hasText: "Dues receipt" });
+  await expect(
+    preview.getByText("Payment received and confirmed"),
+  ).toBeVisible();
+  await preview
+    .getByRole("button", { name: "Open receipt in WhatsApp" })
+    .click();
+  const href = await page.evaluate(() =>
+    (window as Window & { __receiptLinks?: string[] }).__receiptLinks?.at(-1),
+  );
+  const whatsapp = new URL(href!);
+  expect(whatsapp.hostname).toBe("wa.me");
+  expect(whatsapp.pathname).toBe("/2348010000000");
+  const receiptText = whatsapp.searchParams.get("text");
+  expect(receiptText).toBe(
+    [
+      "Hello Sunday Keeper,",
+      "",
+      "Empire Community FA has received your monthly dues for December 2026. Thank you.",
+      "",
+      "Amount received: NGN 1,500.00",
+      "Date received: December 7, 2026",
+      `Receipt reference: ${receipt!.id.toUpperCase()}`,
+      "",
+      "Empire Community FA",
+    ].join("\n"),
+  );
+  const download = page.waitForEvent("download");
+  await preview.getByRole("button", { name: "Download PDF receipt" }).click();
+  const pdf = await download;
+  const pdfFile = await pdf.path();
+  expect(pdf.suggestedFilename()).toBe(`pitchside-dues-${receipt!.id}.pdf`);
+  expect((await readFile(pdfFile!)).subarray(0, 4).toString()).toBe("%PDF");
+  await preview.getByRole("button", { name: "Close Dues receipt" }).click();
+  const directReceipt = page.getByRole("button", {
+    name: "Open WhatsApp receipt for Sunday Keeper",
+  });
+  await directReceipt.click();
+  const directLink = await page.evaluate(() => {
+    const links = (window as Window & { __receiptLinks?: string[] })
+      .__receiptLinks;
+    return { count: links?.length, url: links?.at(-1) };
+  });
+  expect(directLink).toEqual({ count: 2, url: href });
+  await expect(preview).toHaveCount(0);
+
+  await page
+    .getByRole("button", { name: "Registered players", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Edit Sunday Keeper", exact: true })
+    .click();
+  await page.getByLabel("Player name", { exact: true }).fill("Sunday Captain");
+  await page
+    .getByLabel("WhatsApp number", { exact: true })
+    .fill("+234 (0) 801 000 0001");
+  await page.getByLabel("Shirt number", { exact: true }).fill("4");
+  await page.getByRole("button", { name: "DF", exact: true }).click();
+  await page.getByRole("button", { name: "Save player", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Edit Sunday Captain" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Monthly dues", exact: true }).click();
+  await page
+    .getByLabel("Dues month (YYYY-MM)", { exact: true })
+    .fill("2026-12");
+  const updatedReceipt = page.getByRole("button", {
+    name: "Open WhatsApp receipt for Sunday Captain",
+  });
+  await updatedReceipt.click();
+  const updatedHref = await page.evaluate(() =>
+    (window as Window & { __receiptLinks?: string[] }).__receiptLinks?.at(-1),
+  );
+  const updatedLink = new URL(updatedHref!);
+  expect(updatedLink.pathname).toBe("/2348010000001");
+  expect(updatedLink.searchParams.get("text")).toBe(receiptText);
+  await page
+    .getByRole("button", { name: "View receipt for Sunday Captain" })
+    .click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await preview.getByRole("button", { name: "Void receipt" }).click();
+  await expect(
+    page.getByText("Voided receipts", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Record payment for Sunday Captain" }),
+  ).toBeVisible();
+  await expect(updatedReceipt).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Back to Exhibition" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Roster source" }),
+  ).toHaveValue("sunday");
+  await page
+    .getByRole("button", { name: "Add Sunday Captain to home" })
+    .click();
+  await expect(
+    page.locator('[data-exhibition-side="home"]').getByText("Sunday Captain"),
+  ).toBeVisible();
+  await expect(page.getByText(updatedPhone, { exact: true })).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Create exhibition match", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/match\//);
 });

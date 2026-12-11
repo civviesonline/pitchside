@@ -25,7 +25,7 @@ export default function Fixture() {
     [breakTime, setBreak] = useState(String(d.tournament.halftime_minutes)),
     [date, setDate] = useState(new Date().toLocaleDateString("en-CA")),
     [time, setTime] = useState("15:00"),
-    [pitch, setPitch] = useState("Pitch 1"),
+    [pitch, setPitch] = useState(d.tournament.details?.venue ?? "Pitch 1"),
     [week, setWeek] = useState("1"),
     [busy, setBusy] = useState(false);
   const kickoff = `${date}T${time}:00`;

@@ -118,11 +118,13 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
       }),
     );
     const { data: sub } = client.auth.onAuthStateChange((_event, session) => {
-      useApp.setState({
-        userId: session?.user.id ?? null,
-        email: session?.user.email ?? "",
-        role: null,
-      });
+      const previous = useApp.getState().userId;
+      const userId = session?.user.id ?? null;
+      useApp.setState({ userId, email: session?.user.email ?? "", role: null });
+      if (previous && previous !== userId) {
+        queryClient.removeQueries({ queryKey: ["sunday-roster", previous] });
+        queryClient.removeQueries({ queryKey: ["sunday-dues", previous] });
+      }
       void queryClient.invalidateQueries();
     });
     void authLink(window.location.href);

@@ -15,6 +15,7 @@ import {
   type MediaKind,
 } from "../lib/media";
 import { Body, Button, Card, Label, styles } from "./ui";
+import { PlayerPortrait } from "./player-portrait";
 
 function useMediaEditor(tournament: string) {
   return useApp(
@@ -49,7 +50,8 @@ function MediaControls({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const multiple = kind === "match";
-  const name = kind === "crest" ? "crest" : "photo";
+  const name =
+    kind === "crest" ? "crest" : kind === "player" ? "portrait" : "photo";
   const queryKey = ["media", tournament, kind];
 
   async function processFiles(files: File[]) {
@@ -85,7 +87,7 @@ function MediaControls({
         setMessage(
           multiple
             ? `${uploaded} ${uploaded === 1 ? "photo" : "photos"} uploaded.`
-            : `${kind === "crest" ? "Crest" : "Photo"} saved.`,
+            : `${kind === "crest" ? "Crest" : "Portrait"} saved.`,
         );
     } finally {
       working.current = false;
@@ -116,7 +118,7 @@ function MediaControls({
         >
           {multiple
             ? "Upload match photos"
-            : `${current || removeRegistered ? "Replace" : "Upload"} ${name}`}
+            : `${current || removeRegistered ? "Replace" : kind === "player" ? "Add" : "Upload"} ${name}`}
         </Button>
         {(current || removeRegistered) && (
           <Button
@@ -213,22 +215,27 @@ export function PlayerPhoto({
   const editor = useMediaEditor(tournament);
   const media = useMedia(tournament, "player", player);
   const item = media.data?.[0];
-  if (!item && !editor) return null;
   return (
-    <View style={{ gap: 10 }}>
-      {item && (
-        <Image
-          key={item.updated_at}
-          source={{ uri: mediaUrl(item) }}
-          accessibilityLabel={`${name} portrait`}
+    <Card>
+      <View style={styles.row}>
+        <PlayerPortrait
+          src={item ? mediaUrl(item) : undefined}
+          label={`${name} portrait`}
+          placeholderSize={42}
           style={{
-            width: 100,
-            height: 100,
-            borderRadius: 24,
-            backgroundColor: C.raised,
+            width: 98,
+            height: 110,
+            borderRadius: 14,
+            flexShrink: 0,
           }}
         />
-      )}
+        <View style={{ flex: 1, gap: 5 }}>
+          <Label>Player portrait</Label>
+          {editor && (
+            <Body muted>Shown on the public profile and lineup cards.</Body>
+          )}
+        </View>
+      </View>
       {editor && (
         <MediaControls
           tournament={tournament}
@@ -238,7 +245,7 @@ export function PlayerPhoto({
           current={item}
         />
       )}
-    </View>
+    </Card>
   );
 }
 

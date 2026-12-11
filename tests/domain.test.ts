@@ -11,6 +11,31 @@ import {
   clockAction,
 } from "../src/domain/football";
 import { applyLocal, DurableQueue, project } from "../src/domain/operations";
+import {
+  normalizeWhatsAppPhone,
+  validWhatsAppPhone,
+} from "../src/domain/sunday-league";
+
+test("Nigerian WhatsApp numbers normalize to +234 and reject incomplete numbers", () => {
+  for (const input of [
+    "0801 000 0000",
+    "8010000000",
+    "2348010000000",
+    "002348010000000",
+    "+234 (0) 801-000-0000",
+  ]) {
+    const normalized = normalizeWhatsAppPhone(input);
+    assert.equal(normalized, "+2348010000000");
+    assert.equal(validWhatsAppPhone(normalized), true);
+  }
+  assert.equal(normalizeWhatsAppPhone("+1 (202) 555-0101"), "+12025550101");
+  assert.equal(validWhatsAppPhone(normalizeWhatsAppPhone("0801")), false);
+  assert.equal(
+    validWhatsAppPhone(normalizeWhatsAppPhone("+234801000000")),
+    false,
+  );
+});
+
 const data = () =>
   JSON.parse(JSON.stringify({ ...seed, audit: [] })) as Snapshot;
 const operation = (

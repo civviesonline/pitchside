@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { View, Text } from "react-native";
 import { Sheet, Label, Chip, Input, Button, Body, styles } from "./ui";
 import { useData, dispatch, dataNow } from "../state/store";
-import { eligible, teamFor } from "../domain/football";
+import { eligible, eventTimeLabel, teamFor } from "../domain/football";
 import { attempt, confirm } from "../lib/actions";
 import type { Match, MatchEvent } from "../domain/types";
 import { C } from "../lib/theme";
@@ -133,13 +133,15 @@ export function GoalEditor({
           Own goal
         </Chip>
       </View>
-      <Label>Recorded at {e.minute}′</Label>
+      <Label>Recorded at {eventTimeLabel(e)}</Label>
       <Input
         label="Correct minute (optional)"
         value={minute}
         onChangeText={setMinute}
         keyboardType="numeric"
-        placeholder={String(e.minute)}
+        placeholder={
+          e.recorded_at_full_time ? "Unknown minute" : String(e.minute)
+        }
       />
       {minute !== "" && (
         <Button

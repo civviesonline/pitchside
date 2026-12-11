@@ -9,7 +9,7 @@ import { create } from "zustand";
 import * as Crypto from "expo-crypto";
 import { applyLocal, DurableQueue, project } from "../domain/operations";
 import type { Kind, Operation, Snapshot, Tournament } from "../domain/types";
-import type { SundaySetup } from "../domain/sunday";
+import { exhibitionStarters, type SundaySetup } from "../domain/sunday";
 import { queryClient } from "../lib/query";
 import { configured, supabase } from "../lib/supabase";
 
@@ -244,7 +244,8 @@ export async function createSundayMatch(
 ) {
   const state = useApp.getState();
   const owner = actor();
-  if (!state.ready || !owner) throw Error("Sign in to create a Sunday match.");
+  if (!state.ready || !owner)
+    throw Error("Sign in to create an exhibition match.");
   if (state.mode === "cloud" && state.ops.some((op) => op.owner === owner))
     throw Error("Sync or review your pending score changes first.");
   let snapshot: Snapshot;
@@ -253,12 +254,53 @@ export async function createSundayMatch(
     const now = new Date();
     const homeId = newId(),
       awayId = newId();
+    const roster = dataNow().players;
+    const makeSide = (teamId: string, ids: string[], names: string[]) => {
+      const registered = ids.map((id) => {
+        const player = roster.find((entry) => entry.id === id);
+        if (!player)
+          throw Error("A selected player is no longer on the roster.");
+        return player;
+      });
+      const players = [
+        ...registered,
+        ...names.map((name) => ({ name, shirt_number: null, position: null })),
+      ].map(({ name, shirt_number, position }, sort_order) => ({
+        id: newId(),
+        team_id: teamId,
+        name,
+        shirt_number,
+        position,
+        sort_order,
+        is_captain: false,
+      }));
+      const { keeper, outfield } = exhibitionStarters(players, setup.side_size);
+      const starters = new Set([keeper, ...outfield]);
+      return {
+        players,
+        unnamedKeeper: !keeper,
+        lineups: players.map((player) => ({
+          match_id: matchId,
+          team_id: teamId,
+          player_id: player.id,
+          role: starters.has(player) ? ("starter" as const) : ("sub" as const),
+          slot: player.position,
+          shirt_number: player.shirt_number,
+          formation: "Open lineup",
+          played: starters.has(player),
+          is_captain: false,
+        })),
+      };
+    };
+    const home = makeSide(homeId, setup.home_registered, setup.home_players);
+    const away = makeSide(awayId, setup.away_registered, setup.away_players);
     snapshot = {
       tournament: {
         id,
         name: setup.name,
         season: String(now.getFullYear()),
         is_sunday_match: true,
+        details: { players_per_side: setup.side_size },
         default_format: setup.format,
         default_duration_minutes: setup.duration_minutes,
         halftime_minutes: setup.halftime_minutes,
@@ -279,20 +321,10 @@ export async function createSundayMatch(
           crest_color: "#355682",
         },
       ],
-      players: [setup.home_players, setup.away_players].flatMap((names, side) =>
-        names.map((name, sort_order) => ({
-          id: newId(),
-          name,
-          team_id: side === 0 ? homeId : awayId,
-          sort_order,
-          shirt_number: null,
-          position: null,
-          is_captain: false,
-        })),
-      ),
+      players: [...home.players, ...away.players],
       matches: [],
       events: [],
-      lineups: [],
+      lineups: [...home.lineups, ...away.lineups],
       potm: [],
       weeklyTeams: [],
       audit: [],
@@ -312,11 +344,13 @@ export async function createSundayMatch(
         duration_minutes: setup.duration_minutes,
         halftime_minutes: setup.halftime_minutes,
         pitch: setup.pitch,
+        home_unnamed_goalkeeper: home.unnamedKeeper,
+        away_unnamed_goalkeeper: away.unnamedKeeper,
       },
     });
   } else {
     if (!supabase || !state.online)
-      throw Error("Connect to create a Sunday match.");
+      throw Error("Connect to create an exhibition match.");
     const { data, error } = await supabase.rpc("create_sunday_match", {
       p_id: id,
       p_match: matchId,
@@ -329,15 +363,18 @@ export async function createSundayMatch(
     snapshot,
     () =>
       actor() === owner &&
+      (state.mode === "demo" ||
+        !useApp.getState().ops.some((op) => op.owner === owner)) &&
       useApp.getState().base.tournament.id === state.base.tournament.id,
   );
   if (!saved)
     throw Error(
-      "Your active competition changed. Select the Sunday match in Settings.",
+      "Your active competition changed. Open the exhibition match from the Exhibition screen.",
     );
   if (state.mode === "cloud") {
     useApp.setState({ role: "admin", error: "" });
     void queryClient.invalidateQueries({ queryKey: ["snapshot", id] });
+    void queryClient.invalidateQueries({ queryKey: ["tournament-list"] });
   }
 }
 

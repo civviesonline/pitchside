@@ -122,12 +122,16 @@ export async function shareFile(file: File, title = "Pitchside result") {
   downloadFile(file);
   return "downloaded";
 }
-export async function createPdf(text: string, photos: string[] = []) {
+export async function createPdf(
+  text: string,
+  photos: string[] = [],
+  options?: { title: string; filename: string },
+) {
   const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ unit: "mm", format: "a4" });
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(23);
-  pdf.text("Pitchside | Match report", 16, 22);
+  pdf.text(options?.title ?? "Pitchside | Match report", 16, 22);
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(11);
   let y = 34;
@@ -167,9 +171,9 @@ export async function createPdf(text: string, photos: string[] = []) {
       height * scale,
     );
   }
-  const filename = photos.length
-    ? "pitchside-photo-book.pdf"
-    : "pitchside-match-report.pdf";
+  const filename =
+    options?.filename ??
+    (photos.length ? "pitchside-photo-book.pdf" : "pitchside-match-report.pdf");
   return new File([pdf.output("arraybuffer")], filename, {
     type: "application/pdf",
   });

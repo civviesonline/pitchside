@@ -1,4 +1,11 @@
-import { score, playerName, teamFor, standings } from "../domain/football";
+import {
+  score,
+  playerName,
+  teamFor,
+  standings,
+  hasUnnamedGoalkeeper,
+  eventTimeLabel,
+} from "../domain/football";
 import type { Match, Snapshot } from "../domain/types";
 export function reportText(d: Snapshot, m: Match) {
   const s = score(m, d.events),
@@ -16,7 +23,7 @@ export function reportText(d: Snapshot, m: Match) {
     potm ? "Player of the Match: " + playerName(d, potm.player_id) : "",
     ...events.map(
       (e) =>
-        `${e.minute}′ ${e.type === "goal" ? "Goal" : e.type} · ${playerName(d, e.player_id)}${e.assist_player_id ? " · assist " + playerName(d, e.assist_player_id) : ""}${e.is_own_goal ? " (OG)" : ""}${e.is_penalty ? " (PEN)" : ""}${e.player_on_id ? " → " + playerName(d, e.player_on_id) : ""}`,
+        `${eventTimeLabel(e)} ${e.type === "goal" ? "Goal" : e.type} · ${playerName(d, e.player_id)}${e.assist_player_id ? " · assist " + playerName(d, e.assist_player_id) : ""}${e.is_own_goal ? " (OG)" : ""}${e.is_penalty ? " (PEN)" : ""}${e.player_on_id ? " → " + playerName(d, e.player_on_id) : ""}`,
     ),
     ...(d.tournament.is_sunday_match ? [] : standings(d))
       .filter((t) => [m.home_team_id, m.away_team_id].includes(t.id))
@@ -26,6 +33,36 @@ export function reportText(d: Snapshot, m: Match) {
   ];
   return lines.filter(Boolean).join("\n");
 }
+export function reportLineup(d: Snapshot, match: Match, team: string) {
+  const lines = d.lineups.filter(
+    (line) => line.match_id === match.id && line.team_id === team,
+  );
+  const unnamedKeeper = hasUnnamedGoalkeeper(match, team);
+  const size = d.tournament.is_sunday_match
+    ? d.tournament.details?.players_per_side
+    : undefined;
+  const missing = size
+    ? Math.max(
+        0,
+        size -
+          lines.filter((line) => line.role === "starter").length -
+          Number(unnamedKeeper),
+      )
+    : 0;
+  return [
+    ...(unnamedKeeper ? ["Goalkeeper (starter)"] : []),
+    ...lines.map(
+      (line) =>
+        `${playerName(d, line.player_id)} (${line.role}${line.is_captain ? ", captain" : ""})`,
+    ),
+    ...(missing
+      ? [
+          `${missing} unnamed outfield ${missing === 1 ? "starter" : "starters"}`,
+        ]
+      : []),
+  ];
+}
+
 export const escapeHtml = (value: string) =>
   value.replace(
     /[&<>"']/g,
@@ -43,13 +80,8 @@ export function reportHtml(d: Snapshot, m: Match) {
     .map(
       (t) =>
         `<h3>${escapeHtml(teamFor(d, t)?.name ?? "")}</h3><p>${escapeHtml(
-          d.lineups
-            .filter((l) => l.match_id === m.id && l.team_id === t)
-            .map(
-              (l) =>
-                `${playerName(d, l.player_id)} (${l.role}${l.is_captain ? ", captain" : ""})`,
-            )
-            .join(", ") || "Lineup skipped; full squad available.",
+          reportLineup(d, m, t).join(", ") ||
+            "Lineup skipped; full squad available.",
         )}</p>`,
     )
     .join(

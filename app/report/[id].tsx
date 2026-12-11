@@ -39,11 +39,12 @@ import {
 import {
   score,
   eligible,
+  eventTimeLabel,
   playerName,
   teamFor,
   standings,
 } from "../../src/domain/football";
-import { reportText } from "../../src/lib/report";
+import { reportLineup, reportText } from "../../src/lib/report";
 import { attempt } from "../../src/lib/actions";
 import { C } from "../../src/lib/theme";
 export default function Report() {
@@ -100,14 +101,9 @@ export default function Report() {
     table = d.tournament.is_sunday_match ? [] : standings(d);
   const teams = [m.home_team_id, m.away_team_id];
   const roster = (team: string) => {
-    const lines = d.lineups.filter(
-      (line) => line.match_id === m.id && line.team_id === team,
-    );
+    const lines = reportLineup(d, m, team);
     return lines.length
-      ? lines.map(
-          (line) =>
-            `${playerName(d, line.player_id)} (${line.role}${line.is_captain ? ", C" : ""})`,
-        )
+      ? lines
       : d.players
           .filter((player) => player.team_id === team)
           .sort((a, b) => a.sort_order - b.sort_order)
@@ -199,7 +195,7 @@ export default function Report() {
             .filter((e) => (e.team_id === team) !== e.is_own_goal)
             .map((e) => (
               <Body key={e.id}>
-                {e.minute}′ {playerName(d, e.player_id)}
+                {eventTimeLabel(e)} {playerName(d, e.player_id)}
                 {e.is_own_goal ? " (OG)" : ""}
                 {e.is_penalty ? " (PEN)" : ""}
                 {e.assist_player_id
@@ -229,8 +225,16 @@ export default function Report() {
         </Body>
         {m.format === "two_halves" && (
           <Body muted>
-            Goals by half: {goals.filter((e) => e.period === 1).length} /{" "}
-            {goals.filter((e) => e.period === 2).length}
+            Goals by half:{" "}
+            {
+              goals.filter((e) => !e.recorded_at_full_time && e.period === 1)
+                .length
+            }{" "}
+            /{" "}
+            {
+              goals.filter((e) => !e.recorded_at_full_time && e.period === 2)
+                .length
+            }
           </Body>
         )}
         <Body muted>

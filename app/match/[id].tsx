@@ -23,6 +23,7 @@ import {
 } from "../../src/components/ui";
 import { Scoreboard, EventRow } from "../../src/components/match";
 import { MatchGallery } from "../../src/components/media";
+import { FullTimeResult } from "../../src/components/full-time-result";
 import { TournamentShare } from "../../src/components/tournament-share";
 import { matchShare } from "../../src/lib/tournament-share";
 import { useMatchTournament } from "../../src/lib/match-tournament";
@@ -58,6 +59,7 @@ export default function LiveScorer() {
     [toast, setToast] = useState<string | null>(null);
   const [alertSettings, setAlertSettings] = useState(false);
   const [photosOpen, setPhotosOpen] = useState(false);
+  const [fullTime, setFullTime] = useState(false);
   const [vibration, setVibration] = useState(true);
   const [flashlight, setFlashlight] = useState(false);
   const [checkingTorch, setCheckingTorch] = useState(false);
@@ -252,6 +254,9 @@ export default function LiveScorer() {
               <Button secondary onPress={() => router.push(`/lineup/${m.id}`)}>
                 Set lineups or skip
               </Button>
+              <Button secondary onPress={() => setFullTime(true)}>
+                Record result
+              </Button>
             </>
           ) : m.status === "live" ? (
             <>
@@ -440,27 +445,28 @@ export default function LiveScorer() {
         ))}
         {!events.length && <Body muted>No events yet.</Body>}
       </View>
-      <Button secondary onPress={() => router.push(`/lineup/${m.id}`)}>
-        Both lineups · list or pitch
-      </Button>
+      {(m.status !== "scheduled" || !edit) && (
+        <Button secondary onPress={() => router.push(`/lineup/${m.id}`)}>
+          {edit && m.status === "live"
+            ? "Lineups · drag to sub"
+            : "View match lineups"}
+        </Button>
+      )}
       {edit && m.status === "live" && (
-        <Button
-          onPress={() =>
-            confirm(
-              "Referee whistle: end match?",
-              "Confirm full time to open the match summary.",
-              async () => {
-                await dispatch("match.patch", {
-                  id: m.id,
-                  ...clockAction(m, "end", now),
-                });
-                router.replace(`/report/${m.id}`);
-              },
-            )
-          }
-        >
+        <Button onPress={() => setFullTime(true)}>
           Referee whistle · end match
         </Button>
+      )}
+      {edit && fullTime && m.status !== "finished" && (
+        <FullTimeResult
+          data={d}
+          match={m}
+          onClose={() => setFullTime(false)}
+          onFinish={() => {
+            setFullTime(false);
+            router.replace(`/report/${m.id}`);
+          }}
+        />
       )}
       {edit && d.audit.some((a) => a.match_id === id) && (
         <Card>

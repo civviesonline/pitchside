@@ -12,7 +12,11 @@ import {
 } from "../../src/components/ui";
 import { useData, useApp, actor } from "../../src/state/store";
 import { TournamentShare } from "../../src/components/tournament-share";
-import { standings, playerStats, teamFor } from "../../src/domain/football";
+import {
+  tournamentStandings,
+  scoringLeaders,
+  teamFor,
+} from "../../src/domain/football";
 import { C, F } from "../../src/lib/theme";
 export default function Table() {
   const d = useData(),
@@ -21,40 +25,12 @@ export default function Table() {
   const pending = ops.some(
       (o) => o.owner === actor() && o.tournamentId === d.tournament.id,
     ),
-    local = standings(d),
-    table =
-      !pending && d.serverStandings
-        ? d.serverStandings.flatMap((s) => {
-            const team = local.find((t) => t.id === s.team_id);
-            return team
-              ? [
-                  {
-                    ...team,
-                    played: s.played,
-                    gf: s.goals_for ?? team.gf,
-                    ga: s.goals_against ?? team.ga,
-                    gd: s.goal_difference,
-                    points: s.points,
-                  },
-                ]
-              : [];
-          })
-        : local;
-  const stats =
-      !pending && d.serverStats
-        ? d.serverStats.map((p) => ({
-            ...d.players.find((x) => x.id === p.id)!,
-            goals: p.goals,
-            assists: p.assists,
-          }))
-        : playerStats(d),
-    leaders = [...stats]
-      .filter((p) => (tab === "Assists" ? p.assists : p.goals) > 0)
-      .sort(
-        (a, b) =>
-          (tab === "Assists" ? b.assists - a.assists : b.goals - a.goals) ||
-          a.name.localeCompare(b.name),
-      );
+    table = tournamentStandings(d, !pending),
+    leaders = scoringLeaders(
+      d,
+      tab === "Assists" ? "assists" : "goals",
+      !pending,
+    );
   const max = Math.max(
     1,
     ...leaders.map((p) => (tab === "Assists" ? p.assists : p.goals)),

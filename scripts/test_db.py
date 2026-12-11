@@ -54,12 +54,112 @@ try:
     auth(sunday_call(sunday_setup), user=other, fail=True)
     assert q(f"select count(*) from public.matches where tournament_id='{t1}'") == "0"
     print("PASS: standalone match creates assigned rosters atomically and retries once")
+    regular_id, payment_id, duplicate_id, regular_exhibition, regular_match = (
+        str(uuid.uuid4()) for _ in range(5)
+    )
+    whatsapp = "+12025550101"
+    register_regular = (
+        f"select public.save_sunday_league_player('{regular_id}',"
+        f"'Sunday Regular','{whatsapp}','GK',1,true)"
+    )
+    q("set role anon;" + register_regular, fail=True)
+    auth(register_regular)
+    auth(register_regular, user=other, fail=True)
+    assert auth("select count(*) from public.sunday_league_players", other) == "0"
+    q("set role anon;select * from public.sunday_league_players", fail=True)
+
+    def regular_match_call(exhibition_id, match_id, **changes):
+        setup = dict(sunday_setup, side_size=6, home_players=[], away_players=[],
+                     home_sunday_players=[regular_id], away_sunday_players=[])
+        setup.update(changes)
+        body = json.dumps(setup).replace("'", "''")
+        return f"select public.create_sunday_match('{exhibition_id}','{match_id}','{body}'::jsonb)"
+
+    call = regular_match_call(regular_exhibition, regular_match)
+    auth(call, user=other, fail=True)
+    auth(regular_match_call(regular_exhibition, regular_match, away_sunday_players=[regular_id]), fail=True)
+    assert q(f"select count(*) from public.tournaments where id='{regular_exhibition}'") == "0"
+    new_match = json.loads(auth(call))
+    assert len(new_match["players"]) == 1 and new_match["players"][0]["name"] == "Sunday Regular"
+    assert new_match["players"][0]["position"] == "GK" and new_match["players"][0]["shirt_number"] == 1
+    public_match = q(f"set role anon;select public.read_tournament('{regular_exhibition}')")
+    assert whatsapp not in public_match and "whatsapp_phone" not in public_match and regular_id not in public_match
+
+    def payment_call(id=payment_id, amount="5000.25"):
+        return (f"select to_jsonb(public.record_sunday_league_dues('{id}','{regular_id}',"
+                f"'2026-12-01',{amount},'NGN','2026-12-07'))")
+    q("set role anon;" + payment_call(), fail=True)
+    auth(payment_call(), user=other, fail=True)
+    auth(payment_call(amount="5000.251"), fail=True)
+    payment = json.loads(auth(payment_call()))
+    assert payment["id"] == payment_id and payment["amount"] == 5000.25
+    assert json.loads(auth(payment_call())) == payment
+    auth(payment_call(amount="6000"), fail=True)
+    auth(payment_call(duplicate_id), fail=True)
+    assert auth("select count(*) from public.sunday_league_dues", other) == "0"
+    q("set role anon;select * from public.sunday_league_dues", fail=True)
+    auth(f"update public.sunday_league_dues set amount=1 where id='{payment_id}'",fail=True)
+    void_call = f"select public.void_sunday_league_dues('{payment_id}')"
+    auth(void_call, user=other, fail=True)
+    auth(void_call)
+    assert json.loads(auth(payment_call()))["voided_at"]
+    assert json.loads(auth(payment_call(duplicate_id)))["id"] == duplicate_id
+    assert auth("select count(*) from public.sunday_league_dues") == "2"
+
+    auth(register_regular.replace("'Sunday Regular'","'Archived Regular'").replace(",1,true",",1,false"))
+    assert json.loads(auth(call))["players"][0]["name"] == "Sunday Regular"
+    assert json.loads(auth(payment_call(duplicate_id)))["player_name"] == "Sunday Regular"
+    auth(regular_match_call(str(uuid.uuid4()), str(uuid.uuid4())), fail=True)
+    print("PASS: Sunday League roster ownership, public match fields, monthly receipt retry, duplicate and void history")
     auth(f"select public.assign_scorer('{t1}','{scorer}','scorer')")
     def op(kind,payload,t=t1,user=owner,oid=None,fail=False):
         oid=oid or str(uuid.uuid4());body=json.dumps(payload).replace("'","''")
         return auth(f"select public.apply_operation('{oid}','{t}','{kind}','{body}'::jsonb)",user,fail)
     for id,name,t,user in [(a,'Home',t1,owner),(b,'Away',t1,owner),(c,'Foreign',t2,other)]:op('team.save',dict(id=id,name=name,short_code=name[:3]),t,user)
     for id,team,position in [(p1,a,'FW'),(p2,b,'DF'),(p3,c,'GK')]:op('player.save',dict(id=id,team_id=team,name='Local player',position=position)) if team!=c else op('player.save',dict(id=id,team_id=team,name='Foreign player',position=position),t2,other)
+    profile_id, exhibition_id, exhibition_match = (str(uuid.uuid4()) for _ in range(3))
+    profile = dict(name="Sunday Cup", season="2026/27", organizer="League committee",
+                   venue="Ground 1", start_date="2026-12-13", end_date="2027-01-24",
+                   description="A six-player competition", rules="Rolling substitutions",
+                   team_target=8, players_per_side=6, default_format="two_halves",
+                   default_duration_minutes=20, halftime_minutes=5)
+    def profile_call(value, create=True):
+        body = json.dumps(value).replace("'", "''")
+        return f"select public.save_tournament_profile('{profile_id}','{body}'::jsonb,{str(create).lower()})"
+    q("set role anon;" + profile_call(profile), fail=True)
+    auth(profile_call(dict(profile, players_per_side=1)), fail=True)
+    assert q(f"select count(*) from public.tournaments where id='{profile_id}'") == "0"
+    created = json.loads(auth(profile_call(profile)))["tournament"]
+    assert created["details"]["players_per_side"] == 6
+    assert created["details"]["rules"] == "Rolling substitutions"
+    assert created["default_duration_minutes"] == 20
+    assert q(f"select role from public.tournament_members where tournament_id='{profile_id}' and user_id='{owner}'") == "admin"
+    assert json.loads(auth(profile_call(dict(profile, name="Retry"))))["tournament"]["name"] == "Sunday Cup"
+    auth(profile_call(profile, False), user=other, fail=True)
+    edited = json.loads(auth(profile_call(dict(profile, venue="Ground 2"), False)))["tournament"]
+    assert edited["details"]["venue"] == "Ground 2"
+    assert json.loads(q(f"set role anon;select public.read_tournament('{profile_id}')"))["tournament"]["details"]["venue"] == "Ground 2"
+    print("PASS: public tournament profiles persist, with idempotent hosting and admin-only changes")
+
+    def exhibition_call(**changes):
+        setup = dict(sunday_setup, side_size=6, home_players=["Walk-in"], away_players=[],
+                     home_registered=[p1, p3], away_registered=[])
+        setup.update(changes)
+        body = json.dumps(setup).replace("'", "''")
+        return f"select public.create_sunday_match('{exhibition_id}','{exhibition_match}','{body}'::jsonb)"
+    auth(exhibition_call(away_registered=[p1]), fail=True)
+    auth(exhibition_call(home_registered=[str(uuid.uuid4())]), fail=True)
+    assert q(f"select count(*) from public.tournaments where id='{exhibition_id}'") == "0"
+    exhibition = json.loads(auth(exhibition_call()))
+    match = exhibition["matches"][0]
+    assert exhibition["tournament"]["details"]["players_per_side"] == 6
+    assert not match["home_unnamed_goalkeeper"] and match["away_unnamed_goalkeeper"]
+    assert sorted(p["name"] for p in exhibition["players"]) == ["Foreign player", "Local player", "Walk-in"]
+    assert all(p["id"] not in (p1, p3) for p in exhibition["players"])
+    assert all(l["role"] == "starter" and l["played"] for l in exhibition["lineups"])
+    assert any(l["slot"] == "GK" for l in exhibition["lineups"])
+    assert len(json.loads(auth(exhibition_call()))["players"]) == 3
+    print("PASS: exhibition uses registered players, keeps a default-only side, and isolates appearances")
     op('match.save',dict(id=m,home_team_id=a,away_team_id=b,kickoff_at='2026-12-01T14:00:00Z'))
     op('team.save',dict(id=a,name='Home',short_code='HOM',slogan='  One team  '))
     op('team.save',dict(id=a,name='Home',short_code='HOM'))
@@ -96,11 +196,15 @@ try:
     assert q(f"set role anon;select count(*) from public.read_pitchside_media('{t2}','match','{m}')")=='0'
     assert q(f"set role anon;select path from public.read_pitchside_media('{t1}','crest')")==crest
     assert q(f"set role anon;select path from public.read_pitchside_media('{t1}','player','{p1}')")==portrait
+    assert q(f"set role anon;select player_id||':'||path from public.read_team_portraits('{t1}','{a}')")==f'{p1}:{portrait}'
+    assert q(f"set role anon;select count(*) from public.read_team_portraits('{t1}','{b}')")=='0'
+    assert q(f"set role anon;select count(*) from public.read_team_portraits('{t2}','{a}')")=='0'
     auth(f"update storage.objects set name='{t2}/crest/{c}/crest.png' where name='{crest}'",fail=True)
     auth(f"delete from storage.objects where name='{portrait}'",user=scorer)
     assert q(f"select count(*) from storage.objects where name='{portrait}'")=='1'
     auth(f"delete from storage.objects where name='{portrait}'")
     assert q(f"select count(*) from storage.objects where name='{portrait}'")=='0'
+    assert q(f"set role anon;select count(*) from public.read_team_portraits('{t1}','{a}')")=='0'
     print('PASS: public gallery metadata, scoped admin uploads, crest replacement and photo removal')
     payload=dict(id=e1,match_id=m,team_id=a,type='goal',minute=10,player_id=p1)
     oid=str(uuid.uuid4());op('event.add',payload,oid=oid,user=scorer)
@@ -152,6 +256,38 @@ try:
     op('player.save',dict(id=sp,team_id=a,name='Sub player',position='MF'))
     op('match.save',dict(id=sm,home_team_id=a,away_team_id=b,kickoff_at='2026-12-02T14:00:00Z'))
     op('lineup.save',dict(match_id=sm,team_id=a,formation='4-3-3',players=[dict(player_id=p1,role='starter'),dict(player_id=sp,role='sub')]))
+    keeper_slot = dict(match_id=sm, team_id=a, unnamed_goalkeeper=True,
+                       players=[dict(player_id=p1, role='starter'), dict(player_id=sp, role='sub')])
+    keeper_op = str(uuid.uuid4())
+    op('lineup.save', keeper_slot, user=other, fail=True)
+    op('lineup.save', dict(keeper_slot, unnamed_goalkeeper='yes'), fail=True)
+    op('lineup.save', keeper_slot, user=scorer, oid=keeper_op)
+    assert json.loads(op('lineup.save', keeper_slot, user=scorer, oid=keeper_op))['duplicate']
+    op('lineup.save', dict(keeper_slot, team_id=b, players=[dict(player_id=p2, role='starter')]))
+    op('lineup.save', dict(keeper_slot, team_id=b, players=[]))
+    public_match = next(m for m in json.loads(q(f"set role anon;select public.read_tournament('{t1}')"))['matches'] if m['id'] == sm)
+    assert public_match['home_unnamed_goalkeeper'] and not public_match['away_unnamed_goalkeeper']
+    keeper_id = str(uuid.uuid4())
+    op('player.save', dict(id=keeper_id, team_id=b, name='Registered keeper', position='GK'))
+    op('lineup.save', dict(keeper_slot, team_id=b, formation='1-1 Compact',
+                           playing_style='Compact defence',
+                           players=[dict(player_id=keeper_id, role='starter', pitch_x=1, pitch_y=3)]))
+    assert q(f"select away_unnamed_goalkeeper from public.matches where id='{sm}'") == 'f'
+    assert q(f"select pitch_x||':'||pitch_y from public.match_lineups where match_id='{sm}' and player_id='{keeper_id}'") == '29:81'
+    assert q(f"select away_playing_style from public.matches where id='{sm}'") == 'Compact defence'
+    op('lineup.save', dict(keeper_slot, team_id=b, players=[]))
+    op('lineup.save', dict(keeper_slot, playing_style='Wide attack',
+                          players=[dict(player_id=p1, role='starter', pitch_x=92, pitch_y=8), dict(player_id=sp, role='sub')]))
+    tactical_snapshot = json.loads(q(f"set role anon;select public.read_tournament('{t1}')"))
+    assert next(entry for entry in tactical_snapshot['matches'] if entry['id'] == sm)['home_playing_style'] == 'Wide attack'
+    assert next(entry for entry in tactical_snapshot['lineups'] if entry['match_id'] == sm and entry['player_id'] == p1)['pitch_x'] == 92
+    print('PASS: unnamed goalkeeper is scoped to one lineup and omitted when a registered keeper starts')
+    op('match.patch',dict(id=sm,status='live'))
+    swap = dict(id=str(uuid.uuid4()),match_id=sm,team_id=a,type='sub',minute=5,player_id=p1,player_on_id=sp,lineup_swap=True)
+    op('event.add',swap,user=scorer)
+    assert q(f"select role||':'||slot||':'||pitch_x||':'||pitch_y from public.match_lineups where match_id='{sm}' and player_id='{sp}'")=='starter:FW:92:8'
+    op('event.add',dict(swap,id=str(uuid.uuid4())),user=scorer,fail=True)
+    op('event.delete',dict(id=swap['id'],match_id=sm))
     se=str(uuid.uuid4());op('event.add',dict(id=se,match_id=sm,team_id=a,type='sub',minute=5,player_id=p1,player_on_id=sp))
     assert q(f"select role||':'||played from public.match_lineups where match_id='{sm}' and player_id='{sp}'")=='starter:true'
     op('event.delete',dict(id=se,match_id=sm))
@@ -159,6 +295,23 @@ try:
     op('match.patch',dict(id=sm,status='finished',timer_state='ended',added_played_ms=120000))
     op('potm.save',dict(id=str(uuid.uuid4()),match_id=sm,player_id=p2))
     print('PASS: read snapshot, canonical views, tournament defaults, skipped-lineup POTM and substitution undo')
+    final_match, logged_goal, named_goal, anonymous_goal, finish_id = (str(uuid.uuid4()) for _ in range(5))
+    op('match.save',dict(id=final_match,home_team_id=a,away_team_id=b,kickoff_at='2026-12-06T14:00:00Z'))
+    op('event.add',dict(id=logged_goal,match_id=final_match,team_id=a,type='goal',minute=10))
+    result = dict(id=final_match,home_score=2,away_score=1,elapsed_ms=60000,added_played_ms=0,manual_only=False,
+                  goals=[dict(id=named_goal,team_id=a,player_id=p1),dict(id=anonymous_goal,team_id=b,player_id=None)],
+                  attributions=[dict(id=logged_goal,player_id=p1)])
+    op('match.finish',dict(result,home_score=3),user=scorer,fail=True)
+    assert q(f"select status from public.matches where id='{final_match}'") == 'scheduled'
+    assert q(f"select player_id is null from public.match_events where id='{logged_goal}'") == 't'
+    assert q(f"select count(*) from public.match_events where match_id='{final_match}'") == '1'
+    op('match.finish',result,user=scorer,oid=finish_id)
+    assert json.loads(op('match.finish',result,user=scorer,oid=finish_id))['duplicate']
+    assert q(f"select status||':'||home_score||':'||away_score from public.matches_v where id='{final_match}'") == 'finished:2:1'
+    assert q(f"select count(*) from public.match_events where match_id='{final_match}' and recorded_at_full_time") == '2'
+    assert q(f"select count(*) from public.match_events where match_id='{final_match}' and player_id='{p1}'") == '2'
+    assert q(f"select goals from public.player_stats_v where id='{p1}'") == '2'
+    print('PASS: lineup swaps retain the pitch slot, and full time atomically saves score and named goals')
     print('PASS: public read-only viewers, tournament scoping, cross-team player rejection, scorer/admin separation and private receipts')
     def anon(sql,fail=False):return q('set role anon;'+sql,fail=fail)
     admin_create=f"select public.create_team_registration_link('{t1}')"

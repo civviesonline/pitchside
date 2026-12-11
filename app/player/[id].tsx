@@ -51,7 +51,7 @@ export default function PlayerProfile() {
         label={teamFor(d, player?.team_id ?? team ?? "")?.name ?? "Teams"}
       />
       <Title>{id === "new" ? "Add player" : player?.name}</Title>
-      {player && !edit && (
+      {player && (
         <PlayerPhoto
           tournament={d.tournament.id}
           player={player.id}

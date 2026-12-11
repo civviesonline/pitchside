@@ -25,13 +25,14 @@ import {
   dispatch,
   newId,
 } from "../../src/state/store";
-import { standings, playerStats } from "../../src/domain/football";
+import { standings, playerStats, teamFor } from "../../src/domain/football";
 import { attempt } from "../../src/lib/actions";
 import { C } from "../../src/lib/theme";
 import { TeamCrestControls } from "../../src/components/media";
 import { TournamentShare } from "../../src/components/tournament-share";
 
 const emptySlots = () => Array.from({ length: 15 }, () => "");
+const lineupOrder = { live: 0, scheduled: 1, finished: 2 };
 
 export default function Squad() {
   const { id } = useLocalSearchParams<{ id: string }>(),
@@ -40,6 +41,7 @@ export default function Squad() {
   useApp((s) => s.role);
   useApp((s) => s.demoScorer);
   const [edit, setEdit] = useState(false),
+    [lineupPicker, setLineupPicker] = useState(false),
     [register, setRegister] = useState(false),
     [paste, setPaste] = useState(false),
     [slots, setSlots] = useState(emptySlots),
@@ -63,6 +65,15 @@ export default function Squad() {
     squad = d.players
       .filter((p) => p.team_id === id)
       .sort((a, b) => a.sort_order - b.sort_order);
+  const fixtures = d.matches
+    .filter((match) => match.home_team_id === id || match.away_team_id === id)
+    .sort(
+      (a, b) =>
+        lineupOrder[a.status] - lineupOrder[b.status] ||
+        (a.status === "finished"
+          ? b.kickoff_at.localeCompare(a.kickoff_at)
+          : a.kickoff_at.localeCompare(b.kickoff_at)),
+    );
   const move = (index: number, delta: number) =>
     attempt(async () => {
       const a = squad[index],
@@ -112,6 +123,49 @@ export default function Squad() {
           </Label>
         </View>
       </View>
+      <Button secondary onPress={() => setLineupPicker(true)}>
+        View match lineups
+      </Button>
+      <Sheet
+        title="Match lineups"
+        visible={lineupPicker}
+        onClose={() => setLineupPicker(false)}
+      >
+        {!fixtures.length && (
+          <Body muted>Lineups appear when this team has a fixture.</Body>
+        )}
+        {fixtures.map((match) => {
+          const opponent = teamFor(
+            d,
+            match.home_team_id === id ? match.away_team_id : match.home_team_id,
+          );
+          const status =
+            match.status === "live"
+              ? "Live"
+              : match.status === "finished"
+                ? "Full time"
+                : "Upcoming";
+          return (
+            <Card key={match.id}>
+              <Label>
+                {status} · {new Date(match.kickoff_at).toLocaleDateString()}
+              </Label>
+              <Button
+                secondary
+                onPress={() => {
+                  setLineupPicker(false);
+                  router.push({
+                    pathname: "/lineup/[id]",
+                    params: { id: match.id, team: id },
+                  });
+                }}
+              >
+                View lineup versus {opponent?.name ?? "opponent"}
+              </Button>
+            </Card>
+          );
+        })}
+      </Sheet>
       <Card>
         <View style={[styles.row, { justifyContent: "space-between" }]}>
           {[

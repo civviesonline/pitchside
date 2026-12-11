@@ -29,6 +29,22 @@ export function useMedia(
   });
 }
 
+export function useTeamPortraits(tournament: string, team: string) {
+  return useQuery({
+    queryKey: ["media", tournament, "player", "team", team],
+    enabled: Boolean(supabase && tournament && team),
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase!.rpc("read_team_portraits", {
+        p_tournament: tournament,
+        p_team: team,
+      });
+      if (error) throw Error(error.message);
+      return data as (MediaItem & { player_id: string })[];
+    },
+  });
+}
+
 export function mediaUrl(item: MediaItem) {
   const url = supabase!.storage.from(bucket).getPublicUrl(item.path)
     .data.publicUrl;

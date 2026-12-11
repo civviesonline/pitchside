@@ -1,11 +1,26 @@
 import type {
   AwardSlot,
+  Lineup,
   Match,
   MatchEvent,
   Player,
+  Position,
   Snapshot,
   Team,
 } from "./types";
+
+export function lineupPosition(line: Lineup, player?: Player): Position {
+  const slot = line.slot;
+  if (slot === "GK" || slot === "DF" || slot === "MF" || slot === "FW")
+    return slot;
+  return player?.position ?? "MF";
+}
+
+export function hasUnnamedGoalkeeper(match: Match, teamId: string) {
+  return teamId === match.home_team_id
+    ? match.home_unnamed_goalkeeper === true
+    : teamId === match.away_team_id && match.away_unnamed_goalkeeper === true;
+}
 
 export function score(match: Match, events: MatchEvent[]) {
   if (match.score_override_home !== null && match.score_override_away !== null)
@@ -14,6 +29,10 @@ export function score(match: Match, events: MatchEvent[]) {
       away: match.score_override_away,
       manual: true,
     };
+  return { ...trackedScore(match, events), manual: false };
+}
+
+export function trackedScore(match: Match, events: MatchEvent[]) {
   let home = 0,
     away = 0;
   for (const e of events) {
@@ -22,7 +41,11 @@ export function score(match: Match, events: MatchEvent[]) {
     if (homeGoal) home++;
     else away++;
   }
-  return { home, away, manual: false };
+  return { home, away };
+}
+
+export function eventTimeLabel(event: MatchEvent) {
+  return event.recorded_at_full_time ? "FT" : `${event.minute}′`;
 }
 export function standings(data: Snapshot) {
   return data.teams
@@ -70,6 +93,47 @@ export function standings(data: Snapshot) {
         a.id.localeCompare(b.id),
     );
 }
+export function tournamentStandings(data: Snapshot, useServer = true) {
+  const local = standings(data);
+  if (!useServer || !data.serverStandings) return local;
+  const teams = new Map(local.map((team) => [team.id, team]));
+  return data.serverStandings.flatMap((row) => {
+    const team = teams.get(row.team_id);
+    return team
+      ? [
+          {
+            ...team,
+            played: row.played,
+            gf: row.goals_for ?? team.gf,
+            ga: row.goals_against ?? team.ga,
+            gd: row.goal_difference,
+            points: row.points,
+          },
+        ]
+      : [];
+  });
+}
+
+export function scoringLeaders(
+  data: Snapshot,
+  metric: "goals" | "assists",
+  useServer = true,
+) {
+  const players = new Map(data.players.map((player) => [player.id, player]));
+  const stats =
+    useServer && data.serverStats
+      ? data.serverStats.flatMap((row) => {
+          const player = players.get(row.id);
+          return player
+            ? [{ ...player, goals: row.goals, assists: row.assists }]
+            : [];
+        })
+      : playerStats(data);
+  return stats
+    .filter((player) => player[metric] > 0)
+    .sort((a, b) => b[metric] - a[metric] || a.name.localeCompare(b.name));
+}
+
 export function playerStats(data: Snapshot, week?: number) {
   return data.players.map((p) => {
     let goals = 0,

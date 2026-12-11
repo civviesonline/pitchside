@@ -55,11 +55,11 @@
   ],
   "rewrites": [
     {
-      "source": "/(table|awards|teams|settings|fixture|registrations|sunday)",
+      "source": "/(table|awards|teams|settings|fixture|registrations|sunday|sunday-league|tournament)",
       "destination": "/index.html"
     },
     {
-      "source": "/(match|report|lineup|team|player|register)/:id",
+      "source": "/(match|report|lineup|team|player|register|follow)/:id",
       "destination": "/index.html"
     },
     {

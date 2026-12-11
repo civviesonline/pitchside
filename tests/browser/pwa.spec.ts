@@ -226,8 +226,9 @@ test("prepares tournament WhatsApp messages and shares a standings card with goa
   expect(await whatsappMessage()).toContain("Full-time result");
   expect(await whatsappMessage()).toContain("Northside FC 3:1 Lagos Lions");
 });
-test("draws teams for a Sunday match and opens its summary at the final whistle", async ({
+test("assigns registered and walk-in exhibition players and reports the final score", async ({
   page,
+  context,
 }) => {
   await ready(page);
   await page
@@ -235,7 +236,7 @@ test("draws teams for a Sunday match and opens its summary at the final whistle"
     .click();
   await page.getByRole("button", { name: "Try scorer controls" }).click();
   await page.getByRole("button", { name: "Back to Matches" }).click();
-  await page.getByRole("button", { name: "Set up a Sunday match" }).click();
+  await page.getByRole("button", { name: "Exhibition match" }).click();
   await page
     .getByLabel("Player pool (one name per line)", { exact: true })
     .fill("Alex\nBea\nCam\nDrew\nEli");
@@ -243,9 +244,65 @@ test("draws teams for a Sunday match and opens its summary at the final whistle"
   await expect(
     page.getByText("3 home · 2 away", { exact: true }),
   ).toBeVisible();
+  const player = seed.players.find((p) => p.position !== "GK")!;
+  const keeper = seed.players.find((p) => p.position === "GK")!;
+  const search = page.getByLabel("Search registered players", { exact: true });
+  await search.fill(player.name);
+  const drag = page.getByRole("button", {
+    name: `Drag ${player.name} to a side`,
+  });
+  const target = page.locator('[data-exhibition-side="home"]');
+  await drag.scrollIntoViewIfNeeded();
+  const from = (await drag.boundingBox())!;
+  const to = (await target.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  const end = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [start],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [end],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(target.getByText(player.name)).toBeVisible();
+  await search.fill(keeper.name);
+  await page
+    .getByRole("button", { name: `Add ${keeper.name} to away` })
+    .click();
+  await expect(
+    page.getByText("4 home · 3 away", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("2 default home slots · 3 default away slots"),
+  ).toBeVisible();
   await page.getByLabel("Match length (minutes)", { exact: true }).fill("20");
-  await page.getByRole("button", { name: "Create Sunday match" }).click();
+  await page.getByRole("button", { name: "Create exhibition match" }).click();
   await expect(page.getByLabel("Time remaining 20:00")).toBeVisible();
+  await page.getByRole("button", { name: "Set lineups or skip" }).click();
+  await expect(
+    page.getByLabel(`On pitch: ${player.name}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("On pitch: Goalkeeper", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("On pitch: Outfield 1", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Team B", exact: true }).click();
+  await expect(
+    page.getByLabel(`On pitch: ${keeper.name}`, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("On pitch: Outfield 3", { exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+
   await page.getByRole("button", { name: "Stopwatch" }).click();
   await expect(page.getByLabel("Elapsed time 00:00")).toBeVisible();
   await page.getByRole("button", { name: "Kick off · start clock" }).click();
@@ -253,6 +310,7 @@ test("draws teams for a Sunday match and opens its summary at the final whistle"
   await page
     .getByRole("button", { name: "Referee whistle · end match" })
     .click();
+  await page.getByRole("button", { name: "Confirm full time" }).click();
   await expect(
     page.getByText("Full-time summary", { exact: true }),
   ).toBeVisible();
@@ -261,6 +319,298 @@ test("draws teams for a Sunday match and opens its summary at the final whistle"
   );
   await expect(page.getByText(/Alex/)).toBeVisible();
 });
+
+test("saves five outfield starters and an unnamed goalkeeper beside a named keeper on the other team", async ({
+  page,
+  context,
+}) => {
+  await ready(page);
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page.getByRole("button", { name: "Try scorer controls" }).click();
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  const match = seed.matches.find((item) => item.status === "scheduled")!;
+  const home = seed.teams.find((team) => team.id === match.home_team_id)!;
+  const away = seed.teams.find((team) => team.id === match.away_team_id)!;
+  const outfield = seed.players
+    .filter((p) => p.team_id === home.id && p.position !== "GK")
+    .slice(0, 5);
+  const substitute = seed.players.find(
+    (p) =>
+      p.team_id === home.id &&
+      p.position !== "GK" &&
+      !outfield.some((player) => player.id === p.id),
+  )!;
+  const namedKeeper = seed.players.find(
+    (p) => p.team_id === away.id && p.position === "GK",
+  )!;
+  await page
+    .getByRole("button", {
+      name: `Open ${home.name} versus ${away.name}`,
+      exact: true,
+    })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Set lineups or skip" }).click();
+  await context.setOffline(true);
+  for (const player of outfield)
+    await page
+      .getByRole("button", {
+        name: `${player.shirt_number ?? "–"} · ${player.name}`,
+        exact: true,
+      })
+      .click();
+  await expect(
+    page.getByText("6 starters · 0 substitutes", { exact: true }),
+  ).toBeVisible();
+  const subChip = `${substitute.shirt_number ?? "–"} · ${substitute.name}`;
+  await page.getByRole("button", { name: subChip, exact: true }).click();
+  await page
+    .getByRole("button", { name: subChip + " · starter", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Confirm lineup" }).click();
+  await expect(page.getByText(/Lineup saved/)).toBeVisible();
+  await page.getByRole("button", { name: "Show pitch view" }).click();
+  await expect(page.getByText("Goalkeeper", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show lineup list" }).click();
+
+  await page.getByRole("button", { name: away.name, exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: `${namedKeeper.shirt_number ?? "–"} · ${namedKeeper.name}`,
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Unnamed goalkeeper" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Confirm lineup" }).click();
+  await expect(page.getByText(/Lineup saved/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await page.getByRole("button", { name: "Kick off · start clock" }).click();
+  await page.getByRole("button", { name: "Lineups · drag to sub" }).click();
+  const outgoing = outfield[0];
+  const onBench = page.getByRole("button", {
+    name: `On bench: ${substitute.name}`,
+    exact: true,
+  });
+  const onPitch = page.getByRole("button", {
+    name: `On pitch: ${outgoing.name}`,
+    exact: true,
+  });
+  await onBench.scrollIntoViewIfNeeded();
+  const from = (await onBench.boundingBox())!;
+  const to = (await onPitch.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: from.x + from.width / 2, y: from.y + from.height / 2 }],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [{ x: to.x + to.width / 2, y: to.y + to.height / 2 }],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(
+    page.getByRole("button", {
+      name: `On pitch: ${substitute.name}`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: `On bench: ${outgoing.name}`, exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: `On pitch: ${substitute.name}`, exact: true })
+    .click();
+  await expect(onPitch).toBeVisible();
+  expect(
+    (await saved(page)).ops.filter(
+      (op: { payload: { lineup_swap?: boolean } }) => op.payload.lineup_swap,
+    ),
+  ).toHaveLength(2);
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  await page
+    .getByRole("button", { name: "Referee whistle · end match" })
+    .click();
+  await page.getByRole("button", { name: "Confirm full time" }).click();
+  await expect(page.getByText(/Goalkeeper \(starter\)/)).toBeVisible();
+  await expect(
+    page.getByText(`${namedKeeper.name} (starter)`, { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Goalkeeper \(starter\)/)).toBeVisible();
+  expect((await saved(page)).base.players).toHaveLength(seed.players.length);
+});
+
+test("a custom formation moves outfield players freely and keeps the keeper in the box", async ({
+  page,
+  context,
+}) => {
+  await ready(page);
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page.getByRole("button", { name: "Try scorer controls" }).click();
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  const fixture = seed.matches.find((match) => match.status === "scheduled")!;
+  const home = seed.teams.find((team) => team.id === fixture.home_team_id)!;
+  const away = seed.teams.find((team) => team.id === fixture.away_team_id)!;
+  const keeper = seed.players.find(
+    (player) => player.team_id === home.id && player.position === "GK",
+  )!;
+  const outfield = seed.players.find(
+    (player) => player.team_id === home.id && player.position === "FW",
+  )!;
+  await page
+    .getByRole("button", {
+      name: `Open ${home.name} versus ${away.name}`,
+      exact: true,
+    })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Set lineups or skip" }).click();
+  for (const player of [keeper, outfield]) {
+    await page
+      .getByRole("button", {
+        name: `${player.shirt_number ?? "–"} · ${player.name}`,
+        exact: true,
+      })
+      .click();
+  }
+  await page.getByRole("button", { name: "Show pitch view" }).click();
+  await page.getByRole("button", { name: "Customize formation" }).click();
+  const pitch = page.getByLabel("Starting lineup on the pitch", {
+    exact: true,
+  });
+  await pitch.scrollIntoViewIfNeeded();
+  const bounds = (await pitch.boundingBox())!;
+  const touch = await context.newCDPSession(page);
+  const outfieldCard = page.getByRole("button", {
+    name: `On pitch: ${outfield.name}`,
+    exact: true,
+  });
+  const keeperCard = page.getByRole("button", {
+    name: `On pitch: ${keeper.name}`,
+    exact: true,
+  });
+  async function drag(card: typeof outfieldCard, x: number, y: number) {
+    const from = (await card.boundingBox())!;
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [
+        { x: from.x + from.width / 2, y: from.y + from.height / 2 },
+      ],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [
+        { x: bounds.x + bounds.width * x, y: bounds.y + bounds.height * y },
+      ],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  }
+  await drag(outfieldCard, 0.8, 0.23);
+  await expect(outfieldCard).toHaveAttribute("data-pitch-x", "80");
+  await expect(outfieldCard).toHaveAttribute("data-pitch-y", "23");
+  await drag(keeperCard, 0.08, 0.23);
+  await expect(keeperCard).toHaveAttribute("data-pitch-x", "29");
+  await expect(keeperCard).toHaveAttribute("data-pitch-y", "81");
+  await page.getByRole("button", { name: "Suggest name and style" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Playing style" }),
+  ).toHaveValue("Front-foot attack");
+  await page
+    .getByRole("textbox", { name: "Formation name" })
+    .fill("Touchline press");
+  await page
+    .getByRole("textbox", { name: "Playing style" })
+    .fill("Press from the wing");
+  await page.getByRole("button", { name: "Confirm lineup" }).click();
+  await expect(page.getByText(/Lineup saved/)).toBeVisible();
+  await context.setOffline(true);
+  await page.goto(`/lineup/${fixture.id}?team=${home.id}`);
+  await expect(
+    page.getByText("Touchline press", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Press from the wing", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel(`On pitch: ${outfield.name}`, { exact: true }),
+  ).toHaveAttribute("data-pitch-x", "80");
+});
+
+test("a scorer records a final score and optional goalscorers after a scheduled match", async ({
+  page,
+}) => {
+  await ready(page);
+  await page
+    .getByRole("button", { name: "Settings and scorer sign in" })
+    .click();
+  await page.getByRole("button", { name: "Try scorer controls" }).click();
+  await page.getByRole("button", { name: "Back to Matches" }).click();
+  const fixture = seed.matches.find((match) => match.status === "scheduled")!;
+  const home = seed.teams.find((team) => team.id === fixture.home_team_id)!;
+  const away = seed.teams.find((team) => team.id === fixture.away_team_id)!;
+  const player = seed.players.find(
+    (item) => item.team_id === home.id && item.position === "FW",
+  )!;
+  await page
+    .getByRole("button", {
+      name: `Open ${home.name} versus ${away.name}`,
+      exact: true,
+    })
+    .first()
+    .click();
+  await page
+    .getByRole("button", { name: "Record result", exact: true })
+    .click();
+  await page.getByRole("textbox", { name: `${home.name} goals` }).fill("2");
+  await page.getByRole("textbox", { name: `${away.name} goals` }).fill("1");
+  await page.getByRole("button", { name: "Add goalscorers" }).click();
+  await page
+    .getByRole("combobox", { name: `${home.name} · Additional goal 1` })
+    .selectOption(player.id);
+  await page.getByRole("button", { name: "Confirm full time" }).click();
+  await expect(
+    page.getByText(`FT ${player.name}`, { exact: true }),
+  ).toBeVisible();
+  const operations = (await saved(page)).ops.filter(
+    (op: { kind: string }) => op.kind === "match.finish",
+  );
+  expect(operations).toHaveLength(1);
+  expect(operations[0].payload).toMatchObject({
+    home_score: 2,
+    away_score: 1,
+    goals: [
+      { team_id: home.id, player_id: player.id },
+      { team_id: home.id, player_id: null },
+      { team_id: away.id, player_id: null },
+    ],
+  });
+  await page.goto(`/team/${home.id}`);
+  await page.getByRole("button", { name: "View match lineups" }).click();
+  await page
+    .getByRole("button", {
+      name: `View lineup versus ${away.name}`,
+      exact: true,
+    })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("region", { name: "Lineup board" }),
+  ).toBeVisible();
+});
+
 test("registers 15 squad names offline in one queued action and preserves the team slogan", async ({
   page,
   context,
@@ -419,6 +769,7 @@ test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF expor
   await page
     .getByRole("button", { name: "Referee whistle · end match" })
     .click();
+  await page.getByRole("button", { name: "Confirm full time" }).click();
   await expect(page.getByText("Match report", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Pick Player of the Match" }).click();
   await page.getByRole("button", { name: "Tunde A.", exact: true }).click();

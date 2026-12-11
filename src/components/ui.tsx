@@ -12,6 +12,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import {
   SafeAreaView,
@@ -135,11 +137,13 @@ export function Chip({
   selected = false,
   onPress,
   amber = false,
+  style,
 }: {
   children: React.ReactNode;
   selected?: boolean;
   onPress: () => void;
   amber?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable
@@ -148,6 +152,7 @@ export function Chip({
       onPress={onPress}
       style={[
         styles.chip,
+        style,
         selected && {
           backgroundColor: amber ? C.amber : C.lime,
           borderColor: amber ? C.amber : C.lime,
@@ -173,7 +178,8 @@ export function Input({
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
-  keyboardType?: "default" | "numeric" | "email-address";
+  keyboardType?:
+    "default" | "numeric" | "email-address" | "phone-pad" | "decimal-pad";
   multiline?: boolean;
   maxLength?: number;
 }) {
@@ -261,13 +267,15 @@ export function Back({ label = "Matches" }: { label?: string }) {
 export function Page({
   children,
   scroll = true,
+  showStatus = true,
 }: {
   children: React.ReactNode;
   scroll?: boolean;
+  showStatus?: boolean;
 }) {
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={styles.page}>
-      <Status />
+      {showStatus && <Status />}
       {scroll ? (
         <ScrollView
           keyboardShouldPersistTaps="handled"
@@ -383,18 +391,20 @@ export function Sheet({
     </Modal>
   );
 }
-export function useNow() {
-  const offset = useApp((s) => s.offset);
+export function useNow(clockOffset?: number, ticking = true) {
+  const offset = useApp((s) => clockOffset ?? s.offset);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (!ticking) return;
     const tick = () => setNow(Date.now());
+    tick();
     const t = setInterval(tick, 250),
       sub = AppState.addEventListener("change", tick);
     return () => {
       clearInterval(t);
       sub.remove();
     };
-  }, []);
+  }, [ticking]);
   return now + offset;
 }
 export function RollNumber({ value }: { value: number }) {

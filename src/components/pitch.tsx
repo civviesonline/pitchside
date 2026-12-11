@@ -7,7 +7,7 @@ export function Pitch({
   data,
   onPick,
 }: {
-  slots: AwardSlot[];
+  slots: (AwardSlot & { label?: string })[];
   data: Snapshot;
   onPick?: (index: number) => void;
 }) {
@@ -63,17 +63,18 @@ export function Pitch({
             paddingHorizontal: 5,
           }}
         >
-          {slots.map((slot, index) =>
-            slot.position === pos ? (
+          {slots.map((slot, index) => {
+            if (slot.position !== pos) return null;
+            const name =
+              slot.label ??
+              (slot.player_id ? playerName(data, slot.player_id) : "Choose");
+            return (
               <Pressable
                 key={index}
                 disabled={!onPick}
                 accessibilityRole={onPick ? "button" : undefined}
                 accessibilityLabel={
-                  (onPick ? "Change " : "") +
-                  pos +
-                  " " +
-                  playerName(data, slot.player_id)
+                  (onPick ? "Change " : "") + pos + " " + name
                 }
                 onPress={() => onPick?.(index)}
                 style={{ alignItems: "center", gap: 5, flex: 1, minHeight: 70 }}
@@ -97,13 +98,8 @@ export function Pitch({
                       fontSize: 12,
                     }}
                   >
-                    {slot.player_id
-                      ? playerName(data, slot.player_id)
-                          .split(/\s/)
-                          .map((w) => w[0])
-                          .slice(0, 2)
-                          .join("")
-                      : pos}
+                    {data.players.find((player) => player.id === slot.player_id)
+                      ?.shirt_number ?? pos}
                   </Text>
                 </View>
                 <Text
@@ -115,11 +111,11 @@ export function Pitch({
                     maxWidth: 80,
                   }}
                 >
-                  {slot.player_id ? playerName(data, slot.player_id) : "Choose"}
+                  {name}
                 </Text>
               </Pressable>
-            ) : null,
-          )}
+            );
+          })}
         </View>
       ))}
     </View>

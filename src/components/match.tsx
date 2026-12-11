@@ -4,7 +4,13 @@ import CircleDot from "lucide-react-native/icons/circle-dot";
 import ArrowLeftRight from "lucide-react-native/icons/arrow-left-right";
 import RectangleVertical from "lucide-react-native/icons/rectangle-vertical";
 import { Body, Card, Crest, Label, RollNumber, styles, useNow } from "./ui";
-import { clock, playerName, score, teamFor } from "../domain/football";
+import {
+  clock,
+  eventTimeLabel,
+  playerName,
+  score,
+  teamFor,
+} from "../domain/football";
 import type { Match, MatchEvent, Snapshot } from "../domain/types";
 import { C, F } from "../lib/theme";
 export function Scoreboard({
@@ -13,16 +19,21 @@ export function Scoreboard({
   large = false,
   celebration = "",
   countUp = false,
+  clockSource,
 }: {
   data: Snapshot;
   match: Match;
   large?: boolean;
   celebration?: string;
   countUp?: boolean;
+  clockSource?: { offset: number; frozenAt?: number };
 }) {
-  const now = useNow(),
+  const now = useNow(
+      clockSource?.offset,
+      match.status === "live" && clockSource?.frozenAt === undefined,
+    ),
     s = score(match, data.events),
-    t = clock(match, now);
+    t = clock(match, clockSource?.frozenAt ?? now);
   const halfTime = match.timer_state === "halftime";
   const addedCountdown =
     match.status === "live" &&
@@ -251,11 +262,19 @@ export function EventRow({
               : teamFor(data, event.team_id)?.name}
         </Text>
       </View>
-      <Body muted>{event.minute}′</Body>
+      <Body muted>{eventTimeLabel(event)}</Body>
     </Pressable>
   );
 }
-export function Fixture({ data, match }: { data: Snapshot; match: Match }) {
+export function Fixture({
+  data,
+  match,
+  onOpen,
+}: {
+  data: Snapshot;
+  match: Match;
+  onOpen?: () => void;
+}) {
   const s = score(match, data.events);
   return (
     <Pressable
@@ -266,7 +285,7 @@ export function Fixture({ data, match }: { data: Snapshot; match: Match }) {
         " versus " +
         teamFor(data, match.away_team_id)?.name
       }
-      onPress={() => router.push(`/match/${match.id}`)}
+      onPress={onOpen ?? (() => router.push(`/match/${match.id}`))}
       style={{
         backgroundColor: C.surface,
         borderWidth: 1,

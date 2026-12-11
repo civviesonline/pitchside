@@ -14,10 +14,23 @@ import {
   Title,
   styles,
 } from "../src/components/ui";
-import { drawSundayTeams, playerNames } from "../src/domain/sunday";
+import {
+  ExhibitionPlayers,
+  type AssignedPlayer,
+} from "../src/components/exhibition-players";
+import { TournamentPicker } from "../src/components/tournament-picker";
+import {
+  drawSundayTeams,
+  exhibitionStarters,
+  playerNames,
+} from "../src/domain/sunday";
 import { createSundayMatch, newId, useApp } from "../src/state/store";
 
 export default function SundayMatch() {
+  const user = useApp((s) => s.userId);
+  return <SundaySetupForm key={user ?? "signed-out"} />;
+}
+function SundaySetupForm() {
   const ready = useApp((s) => s.ready);
   const mode = useApp((s) => s.mode);
   const online = useApp((s) => s.online);
@@ -28,6 +41,8 @@ export default function SundayMatch() {
   const [pitch, setPitch] = useState("Pitch 1");
   const [homeName, setHomeName] = useState("Team A");
   const [awayName, setAwayName] = useState("Team B");
+  const [assigned, setAssigned] = useState<AssignedPlayer[]>([]);
+  const [sideSize, setSideSize] = useState("6");
   const [home, setHome] = useState("");
   const [away, setAway] = useState("");
   const [pool, setPool] = useState("");
@@ -41,6 +56,18 @@ export default function SundayMatch() {
   const submitting = useRef(false);
   const homePlayers = playerNames(home);
   const awayPlayers = playerNames(away);
+  const homeRegistered = assigned.filter((player) => player.side === "home");
+  const awayRegistered = assigned.filter((player) => player.side === "away");
+  const size = Number(sideSize);
+  const validSize = /^\d+$/.test(sideSize) && size >= 2 && size <= 20;
+  function defaultSlots(registered: AssignedPlayer[], manual: string[]) {
+    const { keeper, outfield } = exhibitionStarters(registered, size);
+    return (
+      size -
+      Number(Boolean(keeper)) -
+      Math.min(size - 1, outfield.length + manual.length)
+    );
+  }
 
   function shuffle() {
     const names = playerNames(pool);
@@ -75,16 +102,17 @@ export default function SundayMatch() {
       return;
     }
     if (
-      [homePlayers, awayPlayers].some(
-        (side) =>
-          side.length < 1 ||
-          side.length > 50 ||
-          side.some((n) => n.length > 80),
-      )
+      homePlayers.length + homeRegistered.length > 50 ||
+      awayPlayers.length + awayRegistered.length > 50 ||
+      [...homePlayers, ...awayPlayers].some((name) => name.length > 80)
     ) {
       setMessage(
-        "Enter one to 50 names for each team, up to 80 characters each.",
+        "Enter up to 50 players per team, with names up to 80 characters each.",
       );
+      return;
+    }
+    if (!validSize) {
+      setMessage("Enter 2 to 20 starters per side, including the goalkeeper.");
       return;
     }
     if (
@@ -113,6 +141,19 @@ export default function SundayMatch() {
         away_name: awayName.trim(),
         home_players: homePlayers,
         away_players: awayPlayers,
+        home_registered: homeRegistered
+          .filter((player) => player.source === "tournament")
+          .map((player) => player.id),
+        away_registered: awayRegistered
+          .filter((player) => player.source === "tournament")
+          .map((player) => player.id),
+        home_sunday_players: homeRegistered
+          .filter((player) => player.source === "sunday")
+          .map((player) => player.id),
+        away_sunday_players: awayRegistered
+          .filter((player) => player.source === "sunday")
+          .map((player) => player.id),
+        side_size: size,
         format: halves ? "two_halves" : "single",
         duration_minutes: duration,
         halftime_minutes: halftime,
@@ -133,7 +174,13 @@ export default function SundayMatch() {
   return (
     <Page>
       <Back />
-      <Title>Sunday match</Title>
+      <Title>Exhibition match</Title>
+      {mode === "cloud" && (
+        <Button secondary onPress={() => router.push("/sunday-league")}>
+          Sunday League players and dues
+        </Button>
+      )}
+      <TournamentPicker exhibition onFollow={() => router.replace("/")} />
       {!ready ? (
         <Body muted>Loading Pitchside…</Body>
       ) : !canHost ? (
@@ -157,7 +204,41 @@ export default function SundayMatch() {
             />
           </Card>
           <Card>
-            <Label>Players and teams</Label>
+            <Label>Teams and lineup size</Label>
+            <Input
+              label="Home team name"
+              value={homeName}
+              onChangeText={setHomeName}
+              maxLength={80}
+            />
+            <Input
+              label="Away team name"
+              value={awayName}
+              onChangeText={setAwayName}
+              maxLength={80}
+            />
+            <Input
+              label="Starters per side including goalkeeper"
+              value={sideSize}
+              onChangeText={setSideSize}
+              keyboardType="numeric"
+              maxLength={2}
+            />
+            <Body muted>
+              Open spots start with unnamed players. A registered goalkeeper
+              takes the keeper slot.
+            </Body>
+          </Card>
+          <ExhibitionPlayers
+            names={{
+              home: homeName.trim() || "Home",
+              away: awayName.trim() || "Away",
+            }}
+            selected={assigned}
+            onChange={setAssigned}
+          />
+          <Card>
+            <Label>Enter player names</Label>
             <View style={styles.wrap}>
               <Chip selected={draw} onPress={() => setDraw(true)}>
                 Random draw
@@ -181,23 +262,11 @@ export default function SundayMatch() {
               </>
             )}
             <Input
-              label="Home team name"
-              value={homeName}
-              onChangeText={setHomeName}
-              maxLength={80}
-            />
-            <Input
               label="Home players (one name per line)"
               value={home}
               onChangeText={setHome}
               multiline
               maxLength={4050}
-            />
-            <Input
-              label="Away team name"
-              value={awayName}
-              onChangeText={setAwayName}
-              maxLength={80}
             />
             <Input
               label="Away players (one name per line)"
@@ -207,8 +276,15 @@ export default function SundayMatch() {
               maxLength={4050}
             />
             <Body muted>
-              {homePlayers.length} home · {awayPlayers.length} away
+              {homePlayers.length + homeRegistered.length} home ·{" "}
+              {awayPlayers.length + awayRegistered.length} away
             </Body>
+            {validSize && (
+              <Body muted>
+                {defaultSlots(homeRegistered, homePlayers)} default home slots ·{" "}
+                {defaultSlots(awayRegistered, awayPlayers)} default away slots
+              </Body>
+            )}
           </Card>
           <Card>
             <Label>Match clock</Label>
@@ -253,7 +329,7 @@ export default function SundayMatch() {
             disabled={busy || (mode === "cloud" && !online)}
             onPress={() => void save()}
           >
-            {busy ? "Creating match…" : "Create Sunday match"}
+            {busy ? "Creating match…" : "Create exhibition match"}
           </Button>
         </>
       )}

@@ -1,4 +1,5 @@
-import { playerName, score, teamFor } from "../domain/football";
+import { validWhatsAppPhone } from "../domain/sunday-league";
+import { eventTimeLabel, playerName, score, teamFor } from "../domain/football";
 import type { Match, Snapshot } from "../domain/types";
 
 export type ShareRow = { name: string; detail?: string; value?: string };
@@ -29,8 +30,13 @@ export function tournamentShareText(
     .join("\n");
 }
 
-export function whatsappUrl(message: string) {
+export function whatsappUrl(message: string, internationalPhone?: string) {
   const url = new URL("https://wa.me/");
+  if (internationalPhone) {
+    if (!validWhatsAppPhone(internationalPhone))
+      throw Error("Use a WhatsApp number with the country code.");
+    url.pathname = internationalPhone.slice(1);
+  }
   url.searchParams.set("text", message);
   return url.href;
 }
@@ -103,7 +109,7 @@ export function matchShare(data: Snapshot, match: Match): TournamentShareCard {
         : []),
       ...(!totals.manual
         ? goals.map((event) => ({
-            name: `${event.minute}′ ${event.player_id ? playerName(data, event.player_id) : "Goal"}${event.is_own_goal ? " (own goal)" : event.is_penalty ? " (penalty)" : ""}`,
+            name: `${eventTimeLabel(event)} ${event.player_id ? playerName(data, event.player_id) : "Goal"}${event.is_own_goal ? " (own goal)" : event.is_penalty ? " (penalty)" : ""}`,
             detail: [
               teamFor(data, event.team_id)?.name,
               event.assist_player_id

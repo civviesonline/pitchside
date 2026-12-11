@@ -50,6 +50,26 @@ export default function Matches() {
           onPress={() => router.push("/settings")}
         />
       </View>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Button secondary onPress={() => router.push("/sunday")}>
+            Exhibition match
+          </Button>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button secondary onPress={() => router.push("/tournament")}>
+            Tournament
+          </Button>
+        </View>
+      </View>
+      {d.tournament.id && !d.tournament.is_sunday_match ? (
+        <Button
+          secondary
+          onPress={() => router.push(`/follow/${d.tournament.id}`)}
+        >
+          Open fan hub
+        </Button>
+      ) : null}
       <TournamentPicker />
       {live.map((m) => (
         <View key={m.id} style={{ gap: 12 }}>
@@ -59,9 +79,6 @@ export default function Matches() {
           </Button>
         </View>
       ))}
-      <Button secondary onPress={() => router.push("/sunday")}>
-        Set up a Sunday match
-      </Button>
       {!d.matches.length && (
         <Card>
           <Title>Your next match starts here.</Title>
@@ -72,9 +89,9 @@ export default function Matches() {
           </Body>
           <Button
             secondary
-            onPress={() => router.push(canEdit() ? "/teams" : "/settings")}
+            onPress={() => router.push(canEdit() ? "/teams" : "/tournament")}
           >
-            {canEdit() ? "Add teams" : "Tournament settings"}
+            {canEdit() ? "Add teams" : "Browse tournaments"}
           </Button>
         </Card>
       )}
