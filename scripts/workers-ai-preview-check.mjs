@@ -17,7 +17,7 @@ const fixture = new URL(
   import.meta.url,
 );
 const [audio, image] = await Promise.all([
-  readFile(new URL("voice.wav", fixture), "base64"),
+  readFile(new URL("voice.webm", fixture), "base64"),
   readFile(new URL("roster.jpg", fixture), "base64"),
 ]);
 const actualFetch = globalThis.fetch;
@@ -65,7 +65,7 @@ async function check(name, payload, expected) {
     },
     response,
   );
-  assert.equal(response.code, 200, `${name} returned HTTP ${response.code}`);
+  assert.equal(response.code, 200, `${name} returned HTTP ${response.code} ${response.result?.error ?? ""}`);
   assert(
     expected(response.result?.text ?? ""),
     `${name} did not match the synthetic fixture`,
