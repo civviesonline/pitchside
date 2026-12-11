@@ -129,12 +129,14 @@ export const queue = new DurableQueue({
     const session = await supabase.auth.getSession();
     if (session.data.session?.user.id !== op.owner)
       throw Error("Sign in to the original scorer account to sync");
-    const { data, error } = await supabase.rpc("apply_operation", {
+    const params = {
       p_id: op.id,
       p_tournament: op.tournamentId,
-      p_kind: op.kind,
       p_payload: op.payload,
-    });
+    };
+    const { data, error } = await (op.kind === "team.register"
+      ? supabase.rpc("register_team_squad", params)
+      : supabase.rpc("apply_operation", { ...params, p_kind: op.kind }));
     if (error) throw Error(error.message);
     return data as { id: string };
   },

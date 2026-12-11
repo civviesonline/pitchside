@@ -484,6 +484,30 @@ try:
     assert len(cup_snapshot()["matches"]) == 4
     print("PASS: knockout byes, scorer authorization, penalties, immutable advancement, retries and public champion")
 
+    direct_team_id, direct_op_id = str(uuid.uuid4()), str(uuid.uuid4())
+    direct_players = [dict(id=str(uuid.uuid4()), name=f"Direct Player {number+1}") for number in range(18)]
+    direct_payload = dict(id=direct_team_id, name="Direct Squad", short_code="DIR", players=direct_players)
+
+    def direct_register(payload, operation_id=direct_op_id):
+        return f"select public.register_team_squad('{operation_id}','{cup}','{json.dumps(payload)}')"
+
+    direct_call = direct_register(direct_payload)
+    q("set role anon;" + direct_call, fail=True)
+    auth(direct_call, user=other, fail=True)
+    auth(direct_register(dict(direct_payload, players=[*direct_players, dict(id=str(uuid.uuid4()), name=" ")])),
+         user=scorer, fail=True)
+    assert q(f"select count(*) from public.teams where id='{direct_team_id}'") == "0"
+    assert q(f"select count(*) from public.operation_receipts where id='{direct_op_id}'") == "0"
+    direct_receipt = json.loads(auth(direct_call, user=scorer))
+    assert direct_receipt["id"] == direct_op_id
+    assert json.loads(auth(direct_call, user=scorer))["duplicate"]
+    auth(direct_register(dict(direct_payload, players=direct_players[:-1])), user=scorer, fail=True)
+    auth(direct_register(direct_payload, str(uuid.uuid4())), user=scorer, fail=True)
+    roster = [p for p in cup_snapshot()["players"] if p["team_id"] == direct_team_id]
+    assert [p["name"] for p in sorted(roster, key=lambda p: p["sort_order"])] == [p["name"] for p in direct_players]
+    assert len(cup_snapshot()["tournament"]["competition"]["team_ids"]) == len(cup_teams)
+    print("PASS: direct full-squad registration, atomic rollback, private scorer writes, retry and roster visibility after bracket publication")
+
     seed_id=json.loads((ROOT/'src/data/seed.json').read_text())['tournament']['id']
     # A separate sample tournament: no existing test/real tournament is changed.
     seed=(ROOT/'supabase/seed.sql').read_text()

@@ -1455,7 +1455,7 @@ test("registers Sunday players, confirms dues and prepares a private WhatsApp re
   await expect(page).toHaveURL(/\/match\//);
 });
 
-test("publishes a mobile knockout preview and shows a shootout winner advancing in the public fan hub", async ({
+test("publishes a mobile knockout, advances a shootout winner and manages squads after publication", async ({
   page,
   context,
   browser,
@@ -1498,6 +1498,11 @@ test("publishes a mobile knockout preview and shows a shootout winner advancing 
   };
   let previewId: string | undefined;
   let finished = false;
+  const registeredNames = Array.from(
+    { length: 18 },
+    (_, index) => `Squad Player ${index + 1}`,
+  );
+  let registeredTeamId = "";
   async function routeBackend(session: typeof context) {
     await session.routeWebSocket(
       `${backend.replace("https", "wss")}/**`,
@@ -1569,6 +1574,33 @@ test("publishes a mobile knockout preview and shows a shootout winner advancing 
         } else previewId = params.p_id;
         return json(plan);
       }
+      if (path === "/rest/v1/rpc/register_team_squad") {
+        const args = request.postDataJSON();
+        const { players, ...team } = args.p_payload;
+        expect(team).toMatchObject({
+          name: "New Sunday Squad",
+          short_code: "NSS",
+        });
+        expect(players.map((player: { name: string }) => player.name)).toEqual(
+          registeredNames,
+        );
+        registeredTeamId = team.id;
+        snapshot.teams = [
+          ...snapshot.teams,
+          { ...team, tournament_id: snapshot.tournament.id },
+        ];
+        snapshot.players = players.map(
+          (player: { id: string; name: string }, index: number) => ({
+            ...player,
+            team_id: team.id,
+            sort_order: index,
+            position: null,
+            shirt_number: null,
+            is_captain: false,
+          }),
+        );
+        return json({ id: args.p_id });
+      }
       if (path === "/rest/v1/rpc/apply_operation") {
         const operation = request.postDataJSON();
         expect(operation).toMatchObject({
@@ -1625,6 +1657,37 @@ test("publishes a mobile knockout preview and shows a shootout winner advancing 
   await expect.poll(() => finished).toBe(true);
   await expect(
     page.getByText(`${home.name} win on penalties`).filter({ visible: true }),
+  ).toBeVisible();
+
+  await page.goto("/teams");
+  await expect(
+    page.getByRole("button", { name: "Team registrations" }),
+  ).toBeVisible();
+  await page.getByText(home.name, { exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Register squad" }),
+  ).toBeVisible();
+  await page.goto("/teams");
+  await page.getByRole("button", { name: "Add team", exact: true }).click();
+  await page.getByLabel("Team name", { exact: true }).fill("New Sunday Squad");
+  await page.getByLabel("Short code (1–5 characters)").fill("nss");
+  await page
+    .getByLabel("Player names (optional)")
+    .fill(registeredNames.join("\n"));
+  await page.getByRole("button", { name: "Add team and 18 players" }).click();
+  await expect.poll(() => registeredTeamId).not.toBe("");
+  await expect(
+    page.getByRole("button", { name: "View Squad Player 18", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Squad · 18 players", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Upload crest", exact: true }),
+  ).toBeVisible();
+  await page.goto("/teams");
+  await expect(
+    page.getByText("New Sunday Squad", { exact: true }),
   ).toBeVisible();
 
   const viewer = await browser.newContext({

@@ -61,7 +61,7 @@ export default function Squad() {
     );
   const stats = playerStats(d),
     table = standings(d),
-    standing = table.find((t) => t.id === id)!,
+    standing = table.find((t) => t.id === id),
     squad = d.players
       .filter((p) => p.team_id === id)
       .sort((a, b) => a.sort_order - b.sort_order);
@@ -118,9 +118,11 @@ export default function Squad() {
         <View style={{ flex: 1, gap: 5 }}>
           <Title>{team.name}</Title>
           {team.slogan && <Body>{team.slogan}</Body>}
-          <Label color={C.lime}>
-            {table.indexOf(standing) + 1} in the table
-          </Label>
+          {standing && (
+            <Label color={C.lime}>
+              {table.indexOf(standing) + 1} in the table
+            </Label>
+          )}
         </View>
       </View>
       <Button secondary onPress={() => setLineupPicker(true)}>
@@ -166,36 +168,40 @@ export default function Squad() {
           );
         })}
       </Sheet>
-      <Card>
-        <View style={[styles.row, { justifyContent: "space-between" }]}>
-          {[
-            ["Goals scored", standing.gf],
-            ["Goals conceded", standing.ga],
-          ].map(([key, value]) => (
-            <View key={key} style={{ flex: 1 }}>
-              <Title>{value}</Title>
-              <Label>{key}</Label>
-            </View>
-          ))}
-        </View>
-      </Card>
+      {standing && (
+        <Card>
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            {[
+              ["Goals scored", standing.gf],
+              ["Goals conceded", standing.ga],
+            ].map(([key, value]) => (
+              <View key={key} style={{ flex: 1 }}>
+                <Title>{value}</Title>
+                <Label>{key}</Label>
+              </View>
+            ))}
+          </View>
+        </Card>
+      )}
       <TeamCrestControls
         tournament={team.tournament_id}
         team={team.id}
         registered={team.registration_crest}
       />
-      <View style={styles.row}>
-        {[
-          ["Played", standing.played],
-          ["Goal diff", standing.gd],
-          ["Points", standing.points],
-        ].map(([key, value]) => (
-          <Card key={key}>
-            <Title>{value}</Title>
-            <Label>{key}</Label>
-          </Card>
-        ))}
-      </View>
+      {standing && (
+        <View style={styles.row}>
+          {[
+            ["Played", standing.played],
+            ["Goal diff", standing.gd],
+            ["Points", standing.points],
+          ].map(([key, value]) => (
+            <Card key={key}>
+              <Title>{value}</Title>
+              <Label>{key}</Label>
+            </Card>
+          ))}
+        </View>
+      )}
       {canEdit() && (
         <View style={styles.wrap}>
           <Button

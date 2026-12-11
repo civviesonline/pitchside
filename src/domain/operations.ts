@@ -18,6 +18,29 @@ const upsert = <T extends { id: string }>(
   rows.some((x) => x.id === row.id)
     ? rows.map((x) => (x.id === row.id ? { ...x, ...row } : x))
     : [...rows, row as T];
+type SquadEntry = Pick<Player, "id" | "name">;
+
+function appendSquad(players: Player[], teamId: string, entries: SquadEntry[]) {
+  const existing = new Set(players.map((player) => player.id));
+  const nextOrder = players.reduce(
+    (next, player) =>
+      player.team_id === teamId ? Math.max(next, player.sort_order + 1) : next,
+    0,
+  );
+  return [
+    ...players,
+    ...entries
+      .filter((entry) => !existing.has(entry.id))
+      .map((entry, index) => ({
+        ...entry,
+        team_id: teamId,
+        shirt_number: null,
+        position: null,
+        is_captain: false,
+        sort_order: nextOrder + index,
+      })),
+  ];
+}
 export function applyLocal(data: Snapshot, op: Operation): Snapshot {
   const d = JSON.parse(JSON.stringify(data)) as Snapshot,
     p = op.payload as Record<string, unknown> & { id: string };
@@ -25,40 +48,23 @@ export function applyLocal(data: Snapshot, op: Operation): Snapshot {
     case "tournament.defaults":
       d.tournament = { ...d.tournament, ...p };
       break;
-    case "team.save":
+    case "team.register":
+    case "team.save": {
+      const { players, ...team } = p;
       d.teams = upsert(d.teams, {
-        ...p,
+        ...team,
         tournament_id: op.tournamentId,
       } as Team);
+      if (op.kind === "team.register")
+        d.players = appendSquad(d.players, p.id, players as SquadEntry[]);
       break;
+    }
     case "player.save":
       d.players = upsert(d.players, p as unknown as Player);
       break;
-    case "squad.add": {
-      const existing = new Set(d.players.map((player) => player.id));
-      const entries = (p.players as Pick<Player, "id" | "name">[]).filter(
-        (entry) => !existing.has(entry.id),
-      );
-      const nextOrder = d.players.reduce(
-        (next, player) =>
-          player.team_id === p.id
-            ? Math.max(next, player.sort_order + 1)
-            : next,
-        0,
-      );
-      d.players = [
-        ...d.players,
-        ...entries.map((entry, index) => ({
-          ...entry,
-          team_id: p.id,
-          shirt_number: null,
-          position: null,
-          is_captain: false,
-          sort_order: nextOrder + index,
-        })),
-      ];
+    case "squad.add":
+      d.players = appendSquad(d.players, p.id, p.players as SquadEntry[]);
       break;
-    }
     case "match.save":
       d.matches = upsert(d.matches, {
         status: "scheduled",

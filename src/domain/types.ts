@@ -154,6 +154,7 @@ export type Snapshot = {
 export type Kind =
   | "tournament.defaults"
   | "team.save"
+  | "team.register"
   | "player.save"
   | "squad.add"
   | "match.save"
