@@ -73,11 +73,11 @@ async function check(name, payload, expected) {
   console.log(`PASS: Cloudflare ${name} through the Pitchside adapter`);
 }
 
-await Promise.all([
+const results = await Promise.allSettled([
   check(
     "voice transcription",
     { kind: "transcribe", audio },
-    (text) => /goal/i.test(text) && /home/i.test(text),
+    (text) => /ask/i.test(text) && /country|americans/i.test(text),
   ),
   check(
     "roster photo import",
@@ -93,3 +93,10 @@ await Promise.all([
     (text) => /Red Comets/i.test(text) && /3\s*[-–:]\s*1/.test(text),
   ),
 ]);
+
+for (const failure of results.filter(
+  (result) => result.status === "rejected",
+)) {
+  console.error(failure.reason.message);
+  process.exitCode = 1;
+}
