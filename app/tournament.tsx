@@ -14,6 +14,7 @@ import {
   styles,
 } from "../src/components/ui";
 import { FanHubShare } from "../src/components/fan-hub-share";
+import { SideSizePicker } from "../src/components/side-size-picker";
 import { TournamentPicker } from "../src/components/tournament-picker";
 import type { Snapshot, Tournament } from "../src/domain/types";
 import { queryClient } from "../src/lib/query";
@@ -310,12 +311,12 @@ function TournamentForm({ tournament }: { tournament?: Tournament }) {
       <Card>
         <Label>Team setup and rules</Label>
         {input("team_target", "Planned teams", 3, { keyboardType: "numeric" })}
-        {input(
-          "players_per_side",
-          "Starters per side including goalkeeper",
-          2,
-          { keyboardType: "numeric" },
-        )}
+        <SideSizePicker
+          value={fields.players_per_side}
+          onChange={(value) =>
+            setFields((previous) => ({ ...previous, players_per_side: value }))
+          }
+        />
         {input("rules", "Competition rules", 2000, { multiline: true })}
       </Card>
       <Card>

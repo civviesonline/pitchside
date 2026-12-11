@@ -34,6 +34,8 @@ import {
 import { defaultOutfield } from "../../src/domain/sunday";
 import type { Lineup } from "../../src/domain/types";
 import {
+  arrangeFormation,
+  formationPresets,
   pitchPointFor,
   positionLineup,
   suggestTactics,
@@ -59,7 +61,7 @@ export default function LineupScreen() {
   const savingSub = useRef(false);
   const [side, setSide] = useState(""),
     [draft, setDraft] = useState<LineupDraft | null>(null),
-    [pitchView, setPitch] = useState<boolean | null>(null),
+    [pitch, setPitch] = useState(true),
     [customize, setCustomize] = useState(false),
     [message, setMessage] = useState("");
   if (!m)
@@ -72,11 +74,8 @@ export default function LineupScreen() {
     );
   const teamId =
     side || (team === m.away_team_id ? m.away_team_id : m.home_team_id);
-  const sideSize = d.tournament.is_sunday_match
-    ? d.tournament.details?.players_per_side
-    : undefined;
-  const pitch =
-    pitchView ?? (Boolean(team || sideSize) || m.status !== "scheduled");
+  const configuredSize = d.tournament.details?.players_per_side;
+  const sideSize = d.tournament.is_sunday_match ? configuredSize : undefined;
   const squad = d.players
       .filter((p) => p.team_id === teamId)
       .sort((a, b) => a.sort_order - b.sort_order),
@@ -150,7 +149,44 @@ export default function LineupScreen() {
       ? [{ id: "", name: "Goalkeeper", position: "GK" as const, number: null }]
       : []),
   ];
+  const selectedOutfield = pitchStarters.filter(
+    (card) => card.position !== "GK",
+  ).length;
+  const outfieldSize = configuredSize
+    ? configuredSize - 1
+    : selectedOutfield >= 4
+      ? selectedOutfield
+      : 10;
+  const presets = formationPresets(outfieldSize);
+  const preset = presets.find((option) => option.name === formation);
+  const onPitch = preset
+    ? arrangeFormation(pitchStarters, preset, true)
+    : pitchStarters;
   const arranging = edit && !liveSwap && customize;
+
+  function applyPreset(option: (typeof presets)[number]) {
+    const positions = new Map(
+      arrangeFormation(pitchStarters, option)
+        .filter((card) => card.id)
+        .map((card) => [card.id, card]),
+    );
+    setDraft({
+      ...lineup,
+      formation: option.name,
+      players: selected.map((line) => {
+        const card = positions.get(line.player_id);
+        return card?.point
+          ? {
+              ...line,
+              slot: card.position,
+              pitch_x: card.point.x,
+              pitch_y: card.point.y,
+            }
+          : line;
+      }),
+    });
+    setMessage("Formation changed. Confirm to save.");
+  }
 
   function placePlayer(id: string, point: PitchPoint) {
     setDraft({
@@ -174,10 +210,15 @@ export default function LineupScreen() {
     )
       return;
     if (edit && (!liveSwap || draft)) {
-      const slot = lineupPosition(
-        outgoingLine,
-        squad.find((player) => player.id === outgoing),
+      const placed = positionLineup(onPitch).find(
+        (card) => card.id === outgoing,
       );
+      const slot =
+        placed?.position ??
+        lineupPosition(
+          outgoingLine,
+          squad.find((player) => player.id === outgoing),
+        );
       setSelected(
         selected.map((line) => {
           if (line.player_id === incoming)
@@ -185,8 +226,8 @@ export default function LineupScreen() {
               ...line,
               role: "starter",
               slot,
-              pitch_x: outgoingLine.pitch_x,
-              pitch_y: outgoingLine.pitch_y,
+              pitch_x: placed?.point.x ?? outgoingLine.pitch_x,
+              pitch_y: placed?.point.y ?? outgoingLine.pitch_y,
             };
           if (line.player_id === outgoing) return { ...line, role: "sub" };
           return line;
@@ -263,17 +304,17 @@ export default function LineupScreen() {
   async function saveLineup(skip: boolean) {
     if (!skip && !sideSize && starters.length === 0)
       throw Error("Choose at least one registered starter, or skip");
-    if (sideSize && !skip) {
+    if (configuredSize && !skip) {
       const keepers = starterCards.filter(
         (player) => player.position === "GK",
       ).length;
-      if (keepers > 1 || starterCards.length - keepers >= sideSize)
+      if (keepers > 1 || starterCards.length - keepers >= configuredSize)
         throw Error(
-          `Choose up to ${sideSize - 1} outfield starters and one goalkeeper.`,
+          `Choose up to ${configuredSize - 1} outfield starters and one goalkeeper.`,
         );
     }
     const positions = new Map(
-      positionLineup(pitchStarters).map((player) => [player.id, player.point]),
+      positionLineup(onPitch).map((player) => [player.id, player]),
     );
     await dispatch("lineup.save", {
       match_id: id,
@@ -282,9 +323,14 @@ export default function LineupScreen() {
       players: skip
         ? []
         : selected.map((line) => {
-            const point = positions.get(line.player_id);
-            return point
-              ? { ...line, pitch_x: point.x, pitch_y: point.y }
+            const card = positions.get(line.player_id);
+            return card
+              ? {
+                  ...line,
+                  slot: card.position,
+                  pitch_x: card.point.x,
+                  pitch_y: card.point.y,
+                }
               : line;
           }),
       unnamed_goalkeeper: skip ? Boolean(sideSize) : showUnnamedKeeper,
@@ -312,6 +358,9 @@ export default function LineupScreen() {
     <Page>
       <Back />
       <Title>{edit ? "Your lineup" : "Match lineups"}</Title>
+      {configuredSize && (
+        <Body muted>{configuredSize - 1} outfield + goalkeeper per side</Body>
+      )}
       <View style={styles.wrap}>
         {[m.home_team_id, m.away_team_id].map((t) => (
           <Chip
@@ -330,23 +379,30 @@ export default function LineupScreen() {
         ))}
       </View>
       <View style={styles.wrap}>
-        {["4-3-3", "4-4-2", "3-2-1"].map((f) => (
-          <Chip
-            key={f}
-            selected={formation === f}
-            onPress={() => edit && setDraft({ ...lineup, formation: f })}
-          >
-            {f}
-          </Chip>
-        ))}
-      </View>
-      <Button secondary onPress={() => setPitch(!pitch)}>
-        {pitch ? "Show lineup list" : "Show pitch view"}
-      </Button>
-      {pitch && edit && !liveSwap && (
-        <Button secondary onPress={() => setCustomize(!customize)}>
-          {customize ? "Done arranging" : "Customize formation"}
+        <Button secondary onPress={() => setPitch(!pitch)}>
+          {pitch ? "Show lineup list" : "Show pitch view"}
         </Button>
+        {pitch && edit && !liveSwap && (
+          <Button secondary onPress={() => setCustomize(!customize)}>
+            {customize ? "Done arranging" : "Customize formation"}
+          </Button>
+        )}
+      </View>
+      {pitch && edit && !liveSwap && (
+        <View style={{ gap: 7 }}>
+          <Label>Formation presets</Label>
+          <View style={styles.wrap}>
+            {presets.map((option) => (
+              <Chip
+                key={option.name}
+                selected={formation === option.name}
+                onPress={() => applyPreset(option)}
+              >
+                {option.name}
+              </Chip>
+            ))}
+          </View>
+        </View>
       )}
       {pitch ? (
         <MatchLineupBoard
@@ -356,7 +412,7 @@ export default function LineupScreen() {
           teamName={teamFor(d, teamId)?.name ?? "Team"}
           formation={formation}
           playingStyle={playingStyle}
-          starters={pitchStarters}
+          starters={onPitch}
           bench={cards.filter((card) => card.role === "sub")}
           onSwap={edit || liveSwap ? swap : undefined}
           onPlace={arranging ? placePlayer : undefined}
@@ -446,7 +502,7 @@ export default function LineupScreen() {
             secondary
             disabled={starterCards.every((card) => card.position === "GK")}
             onPress={() => {
-              const suggestion = suggestTactics(starterCards);
+              const suggestion = suggestTactics(onPitch);
               if (suggestion)
                 setDraft({
                   ...lineup,

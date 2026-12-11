@@ -9,6 +9,7 @@ import {
 import type { Position } from "../domain/types";
 import {
   constrainPitchPoint,
+  pitchRole,
   positionLineup,
   type PitchPoint,
 } from "../domain/tactics";
@@ -40,24 +41,29 @@ const playerRow: CSSProperties = {
 };
 const frame: CSSProperties = {
   display: "grid",
-  gap: 8,
+  boxSizing: "border-box",
+  gap: 10,
+  padding: 10,
+  border: "1px solid #334940",
+  borderRadius: 20,
+  background: "#101b18",
   fontFamily: F.body,
   color: C.text,
-  maxWidth: 560,
+  maxWidth: 600,
   width: "100%",
   alignSelf: "center",
 };
 const pitchMarking: CSSProperties = {
   position: "absolute",
   boxSizing: "border-box",
-  border: "1px solid #7bac8c66",
+  border: "1px solid #bdd4ae65",
   pointerEvents: "none",
 };
 
 function playerStyle(
   active: boolean,
   interactive: boolean,
-  width = "70px",
+  width = "76px",
 ): CSSProperties {
   return {
     boxSizing: "border-box",
@@ -67,9 +73,9 @@ function playerStyle(
     display: "block",
     flex: "0 0 auto",
     overflow: "hidden",
-    border: "1px solid " + (active ? C.lime : "#789884"),
+    border: "1px solid " + (active ? C.lime : "#799d88"),
     borderRadius: 8,
-    background: active ? "#364e20" : "#172a23",
+    background: active ? "#334b22" : "#11231b",
     color: C.text,
     boxShadow: active ? `0 0 0 2px ${C.lime}` : "0 3px 9px #07141080",
     cursor: interactive ? "pointer" : "default",
@@ -82,14 +88,34 @@ function playerStyle(
 const PlayerLabel = memo(function PlayerLabel({
   player,
   portrait,
+  compact = false,
 }: {
   player: LineupCard;
   portrait?: string;
+  compact?: boolean;
 }) {
   return (
     <>
       <div style={{ position: "relative" }}>
-        <PlayerPortrait src={portrait} style={{ height: 42 }} />
+        <PlayerPortrait
+          src={portrait}
+          label={portrait ? `${player.name} portrait` : undefined}
+          style={{
+            aspectRatio: "1.24",
+            minHeight: 32,
+            maxHeight: compact ? 46 : 59,
+          }}
+        />
+        <span
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            pointerEvents: "none",
+            background:
+              "linear-gradient(155deg, #10201988, transparent 43%, transparent 65%, #0b181469)",
+          }}
+        />
         <span
           style={{
             position: "absolute",
@@ -103,7 +129,7 @@ const PlayerLabel = memo(function PlayerLabel({
             fontSize: 10,
           }}
         >
-          {player.number ?? player.position}
+          {pitchRole(player.position, player.point)}
         </span>
         {player.number !== null && (
           <span
@@ -119,7 +145,7 @@ const PlayerLabel = memo(function PlayerLabel({
               fontSize: 8,
             }}
           >
-            {player.position}
+            {player.number}
           </span>
         )}
         {player.captain && (
@@ -145,6 +171,7 @@ const PlayerLabel = memo(function PlayerLabel({
         style={{
           display: "block",
           padding: "5px 3px",
+          borderTop: "1px solid #afd0a62a",
           textAlign: "center",
           fontSize: 10,
           fontFamily: F.bold,
@@ -191,14 +218,14 @@ export function MatchLineupBoard({
   const [picked, setPicked] = useState("");
   const pitch = useRef<HTMLDivElement>(null);
   const positioned = useMemo(() => positionLineup(starters), [starters]);
-  const largestRow = Math.max(
-    1,
-    ...["FW", "MF", "DF", "GK"].map(
-      (position) =>
-        starters.filter((player) => player.position === position).length,
-    ),
-  );
-  const starterWidth = `clamp(44px, ${Math.min(20, 100 / (largestRow + 1) - 1)}%, 70px)`;
+  const countsByDepth = new Map<number, number>();
+  for (const player of positioned) {
+    const depth = Math.round(player.point.y / 5);
+    countsByDepth.set(depth, (countsByDepth.get(depth) ?? 0) + 1);
+  }
+  const largestRow = Math.max(1, ...countsByDepth.values());
+  const fourRows = /^\d+-\d+-\d+-\d+$/.test(formation);
+  const starterWidth = `clamp(32px, ${Math.min(21, 92 / (largestRow + 1))}%, 79px)`;
   const [drag, setDrag] = useState<{
     player: LineupCard;
     x: number;
@@ -361,13 +388,15 @@ export function MatchLineupBoard({
         ref={pitch}
         aria-label="Starting lineup on the pitch"
         style={{
-          height: 300,
-          border: "1px solid #5c846c",
-          borderRadius: 14,
-          padding: "9px 10px",
+          height: fourRows
+            ? "clamp(410px, 116vw, 535px)"
+            : "clamp(330px, 93vw, 468px)",
+          border: "1px solid #597b66",
+          borderRadius: 13,
           position: "relative",
+          boxShadow: "inset 0 0 26px #06170c9e",
           background:
-            "radial-gradient(ellipse at center, #4e815c22, #061b14a0), repeating-linear-gradient(0deg, #19492e 0 34px, #22543a 34px 68px)",
+            "radial-gradient(ellipse at 50% 34%, #567a366b, transparent 72%), repeating-linear-gradient(0deg, #1c4a32 0 12.5%, #204f35 12.5% 25%)",
         }}
       >
         <div
@@ -418,6 +447,20 @@ export function MatchLineupBoard({
             borderTop: 0,
           }}
         />
+        <div
+          aria-hidden="true"
+          style={{
+            ...pitchMarking,
+            top: "50%",
+            left: "50%",
+            width: 4,
+            height: 4,
+            border: 0,
+            borderRadius: "50%",
+            backgroundColor: "#bdd4ae99",
+            transform: "translate(-50%,-50%)",
+          }}
+        />
         {positioned.map((player) => {
           const point =
             drag?.player.id === player.id && drag.point
@@ -425,8 +468,8 @@ export function MatchLineupBoard({
               : player.point;
           const anchor: CSSProperties = {
             position: "absolute",
-            left: `clamp(36px, ${point.x}%, calc(100% - 36px))`,
-            top: `clamp(33px, ${point.y}%, calc(100% - 33px))`,
+            left: `clamp(calc(${starterWidth} / 2), ${point.x}%, calc(100% - ${starterWidth} / 2))`,
+            top: `clamp(42px, ${point.y}%, calc(100% - 42px))`,
             transform: "translate(-50%,-50%)",
             zIndex: drag?.player.id === player.id && drag.point ? 2 : 1,
           };
@@ -437,6 +480,7 @@ export function MatchLineupBoard({
               data-lineup-starter={active ? player.id : undefined}
               data-pitch-x={point.x}
               data-pitch-y={point.y}
+              data-position={pitchRole(player.position, point)}
               aria-label={`On pitch: ${player.name}`}
               style={{
                 ...playerStyle(
@@ -479,6 +523,7 @@ export function MatchLineupBoard({
               <PlayerLabel
                 player={player}
                 portrait={portraitUrls.get(player.id)}
+                compact={fourRows}
               />
             </button>
           ) : (
@@ -487,6 +532,7 @@ export function MatchLineupBoard({
               aria-label={`On pitch: ${player.name}`}
               data-pitch-x={point.x}
               data-pitch-y={point.y}
+              data-position={pitchRole(player.position, point)}
               style={{
                 ...playerStyle(false, false, starterWidth),
                 ...anchor,
@@ -495,6 +541,7 @@ export function MatchLineupBoard({
               <PlayerLabel
                 player={player}
                 portrait={portraitUrls.get(player.id)}
+                compact={fourRows}
               />
             </div>
           );
@@ -516,9 +563,9 @@ export function MatchLineupBoard({
         style={{
           display: "grid",
           gap: 8,
-          padding: 10,
+          padding: "10px 8px",
           borderRadius: 12,
-          backgroundColor: C.surface,
+          backgroundColor: "#17251e",
           border: `1px solid ${C.border}`,
         }}
       >

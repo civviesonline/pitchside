@@ -3,7 +3,6 @@ import { View } from "react-native";
 import MessageCircle from "lucide-react-native/icons/message-circle";
 import { Body, Button, Card, Chip, Input, Label, Sheet, styles } from "./ui";
 import {
-  duesIssuer,
   duesReceipt,
   formatDuesAmount,
   formatDuesMonth,
@@ -17,7 +16,8 @@ import {
   type SundayLeaguePlayer,
 } from "../domain/sunday-league";
 import { confirm } from "../lib/actions";
-import { createPdf, downloadFile } from "../lib/browser";
+import { downloadFile } from "../lib/browser";
+import { createDuesReceiptPdf } from "../lib/dues-receipt-pdf";
 import {
   recordSundayPayment,
   useSundayPayments,
@@ -361,12 +361,7 @@ function ReceiptSheet({
     setBusy(true);
     setMessage("");
     try {
-      downloadFile(
-        await createPdf(text, [], {
-          title: `${duesIssuer} | Monthly dues receipt`,
-          filename: `pitchside-dues-${payment.id}.pdf`,
-        }),
-      );
+      downloadFile(await createDuesReceiptPdf(payment));
     } catch {
       setMessage("Could not prepare the PDF. Try again.");
     } finally {

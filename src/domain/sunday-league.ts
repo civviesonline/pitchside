@@ -72,22 +72,28 @@ export function formatDuesAmount(value: number, currency: string) {
 
 export const duesIssuer = "Empire Community FA";
 
-export function duesReceipt(payment: SundayLeaguePayment) {
-  const month = formatDuesMonth(payment.dues_month);
-  const received = new Intl.DateTimeFormat(undefined, {
+export function formatDuesDate(value: string) {
+  return new Intl.DateTimeFormat(undefined, {
     dateStyle: "long",
     timeZone: "UTC",
-  }).format(new Date(payment.paid_on));
+  }).format(new Date(value));
+}
+
+export function duesAcknowledgement(payment: SundayLeaguePayment) {
+  const month = formatDuesMonth(payment.dues_month);
+  const confirmation = payment.voided_at
+    ? `${duesIssuer} voided this dues receipt for ${month}.`
+    : `${duesIssuer} has received your monthly dues for ${month}. Thank you.`;
+  return `Hello ${payment.player_name},\n\n${confirmation}`;
+}
+
+export function duesReceipt(payment: SundayLeaguePayment) {
   const amount = formatDuesAmount(payment.amount, payment.currency);
   return [
-    `Hello ${payment.player_name},`,
-    "",
-    payment.voided_at
-      ? `${duesIssuer} voided this dues receipt for ${month}.`
-      : `${duesIssuer} has received your monthly dues for ${month}. Thank you.`,
+    duesAcknowledgement(payment),
     "",
     `${payment.voided_at ? "Original amount" : "Amount received"}: ${amount}`,
-    `Date received: ${received}`,
+    `Date received: ${formatDuesDate(payment.paid_on)}`,
     `Receipt reference: ${payment.id.toUpperCase()}`,
     "",
     duesIssuer,

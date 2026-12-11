@@ -16,6 +16,42 @@ import {
   validWhatsAppPhone,
 } from "../src/domain/sunday-league";
 
+import {
+  arrangeFormation,
+  formationPresets,
+  pitchRole,
+} from "../src/domain/tactics";
+
+test("formation presets assign tactical rows and preserve saved player positions", () => {
+  const preset = formationPresets(10).find((item) => item.name === "4-2-3-1")!;
+  const players = Array.from({ length: 10 }, (_, i) => ({
+    id: String(i),
+    position: "MF" as const,
+  }));
+  const arranged = arrangeFormation(
+    [...players, { id: "keeper", position: "GK" as const }],
+    preset,
+  );
+  assert.deepEqual(
+    [66, 49, 33, 16, 88].map(
+      (depth) => arranged.filter((player) => player.point?.y === depth).length,
+    ),
+    [4, 2, 3, 1, 1],
+  );
+  assert.deepEqual(arranged.at(-1)?.point, { x: 50, y: 88 });
+  assert.equal(pitchRole("MF", { x: 33, y: 49 }), "DM");
+  assert.equal(pitchRole("FW", { x: 33, y: 16 }), "CF");
+  const placed = {
+    id: "wide",
+    position: "FW" as const,
+    point: { x: 92, y: 18 },
+  };
+  assert.deepEqual(
+    arrangeFormation([placed], preset, true)[0].point,
+    placed.point,
+  );
+});
+
 test("Nigerian WhatsApp numbers normalize to +234 and reject incomplete numbers", () => {
   for (const input of [
     "0801 000 0000",

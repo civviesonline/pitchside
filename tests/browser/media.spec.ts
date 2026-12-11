@@ -103,7 +103,7 @@ test("host recovers from an expired link, signs in and creates a first tournamen
           name,
           venue: params.p_create ? "Community Arena" : "Riverside Ground",
           team_target: 8,
-          players_per_side: 6,
+          players_per_side: 11,
         },
       });
       tournament = {
@@ -114,7 +114,7 @@ test("host recovers from an expired link, signs in and creates a first tournamen
         details: {
           venue: params.p_profile.venue,
           team_target: 8,
-          players_per_side: 6,
+          players_per_side: 11,
           rules: params.p_profile.rules,
         },
       };
@@ -181,9 +181,15 @@ test("host recovers from an expired link, signs in and creates a first tournamen
   await page
     .getByRole("textbox", { name: "Competition rules", exact: true })
     .fill("Rolling substitutions");
+  await page
+    .getByRole("button", { name: "11-a-side · 10 + GK", exact: true })
+    .click();
   await page.getByRole("button", { name: "Create tournament" }).click();
   await expect(page).toHaveURL("/tournament");
   await expect(page.getByText(/Community Arena/)).toBeVisible();
+  await expect(
+    page.getByText(/11 per side including goalkeeper/),
+  ).toBeVisible();
   await expect(page.getByText("Rolling substitutions")).toBeVisible();
   await page.getByRole("button", { name: "Edit tournament profile" }).click();
   await page
@@ -768,6 +774,19 @@ test("uploads live match photos and carries them into the viewer gallery and pho
   await expect(
     page.getByRole("button", { name: "Remove portrait", exact: true }),
   ).toBeVisible();
+
+  await page.goto(`/lineup/${lineup.match_id}?team=${team.id}`);
+  const portraitOnPitch = page
+    .getByLabel(`On pitch: ${player.name}`, { exact: true })
+    .getByAltText(`${player.name} portrait`, { exact: true });
+  await expect(portraitOnPitch).toBeVisible();
+  await expect
+    .poll(() =>
+      portraitOnPitch.evaluate(
+        (image) => (image as HTMLImageElement).naturalWidth,
+      ),
+    )
+    .toBeGreaterThan(0);
 
   await page.goto(`/match/${match.id}`);
   await page.getByRole("button", { name: "Open live match photos" }).click();

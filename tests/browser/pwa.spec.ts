@@ -281,10 +281,27 @@ test("assigns registered and walk-in exhibition players and reports the final sc
   await expect(
     page.getByText("2 default home slots · 3 default away slots"),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: "11-a-side · 10 + GK", exact: true })
+    .click();
+  await expect(
+    page.getByText("7 default home slots · 8 default away slots"),
+  ).toBeVisible();
   await page.getByLabel("Match length (minutes)", { exact: true }).fill("20");
   await page.getByRole("button", { name: "Create exhibition match" }).click();
   await expect(page.getByLabel("Time remaining 20:00")).toBeVisible();
   await page.getByRole("button", { name: "Set lineups or skip" }).click();
+  await expect(
+    page.getByText("10 outfield + goalkeeper per side"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "4-2-3-1", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByLabel("Starting lineup on the pitch", { exact: true })
+      .locator("[data-pitch-x]"),
+  ).toHaveCount(11);
   await expect(
     page.getByLabel(`On pitch: ${player.name}`, { exact: true }),
   ).toBeVisible();
@@ -299,7 +316,7 @@ test("assigns registered and walk-in exhibition players and reports the final sc
     page.getByLabel(`On pitch: ${keeper.name}`, { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByLabel("On pitch: Outfield 3", { exact: true }),
+    page.getByLabel("On pitch: Outfield 8", { exact: true }),
   ).toBeVisible();
   await page.goBack();
 
@@ -353,6 +370,8 @@ test("saves five outfield starters and an unnamed goalkeeper beside a named keep
     .first()
     .click();
   await page.getByRole("button", { name: "Set lineups or skip" }).click();
+  await expect(page.getByLabel("Starting lineup on the pitch")).toBeVisible();
+  await page.getByRole("button", { name: "Show lineup list" }).click();
   await context.setOffline(true);
   for (const player of outfield)
     await page
@@ -369,9 +388,19 @@ test("saves five outfield starters and an unnamed goalkeeper beside a named keep
   await page
     .getByRole("button", { name: subChip + " · starter", exact: true })
     .click();
+  await page.getByRole("button", { name: "Show pitch view" }).click();
+  const board = page.getByLabel("Starting lineup on the pitch", {
+    exact: true,
+  });
+  await page.getByRole("button", { name: "2-2-1", exact: true }).click();
+  await expect(board.locator('[data-pitch-y="16"]')).toHaveCount(1);
+  await expect(board.locator('[data-pitch-y="41"]')).toHaveCount(2);
+  await page.getByRole("button", { name: "2-1-2", exact: true }).click();
+  await expect(board.locator('[data-pitch-y="16"]')).toHaveCount(2);
+  await expect(board.locator('[data-pitch-y="41"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Confirm lineup" }).click();
   await expect(page.getByText(/Lineup saved/)).toBeVisible();
-  await page.getByRole("button", { name: "Show pitch view" }).click();
+  await expect(board.locator('[data-pitch-y="16"]')).toHaveCount(2);
   await expect(page.getByText("Goalkeeper", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show lineup list" }).click();
 
@@ -475,6 +504,7 @@ test("a custom formation moves outfield players freely and keeps the keeper in t
     .first()
     .click();
   await page.getByRole("button", { name: "Set lineups or skip" }).click();
+  await page.getByRole("button", { name: "Show lineup list" }).click();
   for (const player of [keeper, outfield]) {
     await page
       .getByRole("button", {
@@ -721,6 +751,7 @@ test("manifest/icons, offline cold reload, scorer attribution, PNG and PDF expor
     fullPage: true,
   });
   await page.getByRole("button", { name: "Back to Matches" }).click();
+  await expect(page).toHaveURL("/");
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByText("Matchday", { exact: true })).toBeVisible();

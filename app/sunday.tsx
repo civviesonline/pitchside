@@ -18,6 +18,7 @@ import {
   ExhibitionPlayers,
   type AssignedPlayer,
 } from "../src/components/exhibition-players";
+import { SideSizePicker } from "../src/components/side-size-picker";
 import { TournamentPicker } from "../src/components/tournament-picker";
 import {
   drawSundayTeams,
@@ -217,13 +218,7 @@ function SundaySetupForm() {
               onChangeText={setAwayName}
               maxLength={80}
             />
-            <Input
-              label="Starters per side including goalkeeper"
-              value={sideSize}
-              onChangeText={setSideSize}
-              keyboardType="numeric"
-              maxLength={2}
-            />
+            <SideSizePicker value={sideSize} onChange={setSideSize} />
             <Body muted>
               Open spots start with unnamed players. A registered goalkeeper
               takes the keeper slot.
