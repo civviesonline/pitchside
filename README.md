@@ -101,7 +101,7 @@ Open **Voice scoring** from a live match. Tap to start a short recording, speak 
 
 Draft a match recap from a confirmed result or a date-based roundup from Matchday. Review and share the draft with a report or fan hub link. From a squad form, extract player names from pasted text or a roster photo and review the names before saving. The match report also offers a photo-book cover and caption editor. In Monthly dues, open a private WhatsApp reminder draft from an unpaid player's row.
 
-Apply [the matchday assistant migration](supabase/migrations/202612110003_matchday_assist.sql) before deploying the server endpoint. Hosted AI uses [Vercel AI Gateway](https://vercel.com/docs/ai-gateway/authentication-and-byok) with project OIDC on Vercel or a server-only `AI_GATEWAY_API_KEY` for local testing. The endpoint checks scorer access and limits each account to 180 requests per UTC day. Online requests include only the selected clip, roster material or report facts. The dues drafts are generated locally.
+Apply [the matchday assistant migration](supabase/migrations/202612110003_matchday_assist.sql) before deploying the server endpoint. Hosted AI uses [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) directly. Set `CLOUDFLARE_ACCOUNT_ID` and the server-only `CLOUDFLARE_API_TOKEN` in the relevant Vercel environment. Use a Workers AI token scoped to the Cloudflare account. The endpoint checks scorer access and limits each account to 180 requests per UTC day. Online requests include only the selected clip, roster material or report facts. The dues drafts are generated locally.
 
 ## Offline and update guarantees
 
